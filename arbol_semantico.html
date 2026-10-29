@@ -1,0 +1,48 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Consulta: el reactor se detiene de emergencia</title><style>
+:root{--bg:#f7f7f5;--card:#fff;--ink:#1d1d1b;--muted:#6b6b66;--line:#d9d8d2;
+--ok:#1f7a3f;--ok-bg:#e5f4ea;--bad:#b3261e;--bad-bg:#fbe7e5;--acc:#2f5bd3;--mono:ui-monospace,Consolas,monospace}
+@media (prefers-color-scheme:dark){:root{--bg:#161615;--card:#1f1f1d;--ink:#ecebe6;--muted:#9c9b94;
+--line:#3a3936;--ok:#6fd395;--ok-bg:#16301f;--bad:#ff8a80;--bad-bg:#3a1a18;--acc:#8fb0ff}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);
+font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1100px;margin:0 auto;padding:20px 16px 60px}
+h1{font-size:1.5rem;margin:.2em 0}h2{font-size:1.05rem;margin:28px 0 10px;
+text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+.veredicto{border-radius:10px;padding:14px 16px;font-weight:600;margin-top:12px}
+.veredicto.ok{background:var(--ok-bg);color:var(--ok)}.veredicto.bad{background:var(--bad-bg);color:var(--bad)}
+.veredicto.neutro{background:var(--card);border:1px solid var(--line)}
+table{border-collapse:collapse;width:100%}td,th{padding:6px 8px;border-bottom:1px solid var(--line);
+text-align:left;vertical-align:top}th{color:var(--muted);font-weight:600;font-size:.85rem}
+.f{font-family:var(--mono);white-space:nowrap}.muted{color:var(--muted)}
+.scroll{overflow-x:auto}
+/* árbol */
+.tree,.tree ul{list-style:none;margin:0;padding:0}
+.tree ul{margin-left:22px;padding-left:16px;border-left:2px solid var(--line)}
+.tree li{position:relative;margin:10px 0}
+.tree ul>li::before{content:"";position:absolute;left:-16px;top:18px;width:14px;border-top:2px solid var(--line)}
+.nodo{display:inline-block;background:var(--card);border:1px solid var(--line);border-radius:8px;
+padding:6px 10px;min-width:160px}
+.nodo.cerrado{border-color:var(--bad);background:var(--bad-bg)}
+.nodo.abierto{border-color:var(--ok);background:var(--ok-bg)}
+.e{font-family:var(--mono);white-space:nowrap;font-size:.92rem}
+.e .n{color:var(--muted)}.e .o{color:var(--muted);font-size:.8rem;margin-left:8px}
+.e .ap{color:var(--ok);font-weight:700;margin-left:6px}
+.e.raiz .o{color:var(--acc);font-weight:600;margin:0 6px 0 0}
+.estado{margin-top:4px;font-weight:700;font-size:.9rem}
+.cerrado .estado{color:var(--bad)}.abierto .estado{color:var(--ok)}
+.leyenda span{display:inline-block;margin-right:14px}
+</style></head><body><main>
+<h1>Consulta: el reactor se detiene de emergencia</h1>
+<div class="veredicto ok">Base CONSISTENTE — 3 rama(s) abierta(s)<br><span style='font-weight:400'>Hay ramas abiertas tanto con C como con ¬C: con lo que se sabe no se puede determinar.</span></div>
+<h2>Tabla de átomos</h2><div class="card scroll"><table><tr><th>Letra</th><th>Significado</th></tr><tr><td class="f"><b>p</b></td><td>la válvula de presión está abierta</td></tr><tr><td class="f"><b>q</b></td><td>el sistema de refrigeración falla</td></tr><tr><td class="f"><b>r</b></td><td>la temperatura sube peligrosamente</td></tr><tr><td class="f"><b>s</b></td><td>los ventiladores de emergencia se encienden</td></tr><tr><td class="f"><b>t</b></td><td>el reactor se detiene de emergencia</td></tr><tr><td class="f"><b>u</b></td><td>hay una fuga de gas tóxico</td></tr></table></div>
+<h2>Base de conocimiento</h2><div class="card scroll"><table><tr><th></th><th>Fórmula</th><th>Texto</th></tr><tr><td class="f"><b>R1</b></td><td class="f">(p ∨ q) → r</td><td>Si la válvula de presión está abierta o el sistema de refrigeración falla, entonces la temperatura sube peligrosamente</td></tr><tr><td class="f"><b>R2</b></td><td class="f">r → (s ∨ t)</td><td>Si la temperatura sube peligrosamente, los ventiladores de emergencia se encienden o el reactor se detiene de emergencia</td></tr><tr><td class="f"><b>R3</b></td><td class="f">p → u</td><td>Si la válvula de presión está abierta, entonces hay una fuga de gas tóxico</td></tr><tr><td class="f"><b>H1</b></td><td class="f">¬s</td><td>no los ventiladores de emergencia se encienden</td></tr><tr><td class="f"><b>H2</b></td><td class="f">¬u</td><td>no hay una fuga de gas tóxico</td></tr></table></div>
+<h2>Árbol semántico</h2>
+<div class="card leyenda muted"><span>✓ fórmula aplicada</span><span>⊨ ya se cumplía</span>
+<span style="color:var(--bad)">✕ rama cerrada</span><span style="color:var(--ok)">○ rama abierta</span></div>
+<div class="card scroll" style="margin-top:10px"><ul class="tree"><li><div class="nodo "><div class="e raiz"><span class="n">[1]</span> <span class="o">R1:</span>(p ∨ q) → r<span class="ap">✓</span></div><div class="e raiz"><span class="n">[2]</span> <span class="o">R2:</span>r → (s ∨ t)<span class="ap">✓</span></div><div class="e raiz"><span class="n">[3]</span> <span class="o">R3:</span>p → u<span class="ap">✓</span></div><div class="e raiz"><span class="n">[4]</span> <span class="o">H1:</span>¬s</div><div class="e raiz"><span class="n">[5]</span> <span class="o">H2:</span>¬u</div><div class="e raiz"><span class="n">[6]</span> <span class="o">C:</span>t</div></div><ul><li><div class="nodo "><div class="e"><span class="n">[7]</span> ¬(p ∨ q)<span class="ap">✓</span><span class="o">→ de [1]</span></div><div class="e"><span class="n">[9]</span> ¬p<span class="o">¬∨ de [7]</span></div><div class="e"><span class="n">[10]</span> ¬q<span class="o">¬∨ de [7]</span></div></div><ul><li><div class="nodo "><div class="e"><span class="n">[11]</span> ¬r<span class="o">→ de [2]</span></div></div><ul><li><div class="nodo abierto"><div class="e"><span class="n">[13]</span> ¬p<span class="o">→ de [3]</span></div><div class="estado">○ ABIERTA → p = F, q = F, r = F, s = F, t = V, u = F</div></div></li><li><div class="nodo cerrado"><div class="e"><span class="n">[14]</span> u<span class="o">→ de [3]</span></div><div class="estado">✕ CERRADA (u y ¬u)</div></div></li></ul></li><li><div class="nodo "><div class="e"><span class="n">[12]</span> s ∨ t<span class="ap">✓</span><span class="o">→ de [2]</span></div></div><ul><li><div class="nodo cerrado"><div class="e"><span class="n">[15]</span> s<span class="o">∨ de [12]</span></div><div class="estado">✕ CERRADA (s y ¬s)</div></div></li><li><div class="nodo "><div class="e"><span class="n">[16]</span> t<span class="o">∨ de [12]</span></div></div><ul><li><div class="nodo abierto"><div class="e"><span class="n">[17]</span> ¬p<span class="o">→ de [3]</span></div><div class="estado">○ ABIERTA → p = F, q = F, s = F, t = V, u = F</div></div></li><li><div class="nodo cerrado"><div class="e"><span class="n">[18]</span> u<span class="o">→ de [3]</span></div><div class="estado">✕ CERRADA (u y ¬u)</div></div></li></ul></li></ul></li></ul></li><li><div class="nodo "><div class="e"><span class="n">[8]</span> r<span class="o">→ de [1]</span></div></div><ul><li><div class="nodo cerrado"><div class="e"><span class="n">[19]</span> ¬r<span class="o">→ de [2]</span></div><div class="estado">✕ CERRADA (r y ¬r)</div></div></li><li><div class="nodo "><div class="e"><span class="n">[20]</span> s ∨ t<span class="ap">✓</span><span class="o">→ de [2]</span></div></div><ul><li><div class="nodo cerrado"><div class="e"><span class="n">[21]</span> s<span class="o">∨ de [20]</span></div><div class="estado">✕ CERRADA (s y ¬s)</div></div></li><li><div class="nodo "><div class="e"><span class="n">[22]</span> t<span class="o">∨ de [20]</span></div></div><ul><li><div class="nodo abierto"><div class="e"><span class="n">[23]</span> ¬p<span class="o">→ de [3]</span></div><div class="estado">○ ABIERTA → p = F, r = V, s = F, t = V, u = F</div></div></li><li><div class="nodo cerrado"><div class="e"><span class="n">[24]</span> u<span class="o">→ de [3]</span></div><div class="estado">✕ CERRADA (u y ¬u)</div></div></li></ul></li></ul></li></ul></li></ul></li></ul></div>
+<p class="muted">18 nodos · 3 ramas abiertas · 6 cerradas · hay ramas abiertas → la base es CONSISTENTE</p>
+<h2>Condiciones en las que todas las reglas se cumplen</h2><div class="card scroll"><table><tr><td><b>Rama 1</b></td><td class="f">p = F, q = F, r = F, s = F, t = V, u = F</td></tr><tr><td><b>Rama 2</b></td><td class="f">p = F, q = F, s = F, t = V, u = F</td></tr><tr><td><b>Rama 3</b></td><td class="f">p = F, r = V, s = F, t = V, u = F</td></tr></table><p class='muted'>Los átomos que no aparecen pueden valer V o F.</p></div>
+</main></body></html>
