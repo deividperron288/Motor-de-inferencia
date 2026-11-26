@@ -49,6 +49,8 @@ padding:6px 10px;min-width:160px}
 .estado{margin-top:4px;font-weight:700;font-size:.9rem}
 .cerrado .estado{color:var(--bad)}.abierto .estado{color:var(--ok)}
 .leyenda span{display:inline-block;margin-right:14px}
+h3{font-size:1rem;margin:18px 0 6px;color:var(--ok)}
+td.v{color:var(--ok)}td.fa{color:var(--bad)}
 """
 
 
@@ -121,9 +123,31 @@ def generar_html(motor, arbol: Optional[Tableau], titulo: str = "Árbol semánti
     if arbol:
         asign = arbol.asignaciones()
         if asign:
-            ramas = "".join(f'<tr><td><b>Rama {i}</b></td><td class="f">{_esc(arbol.asignacion_texto(a))}</td></tr>'
-                            for i, a in enumerate(asign[:200], start=1))
-            ramas = f"<table>{ramas}</table><p class='muted'>Los átomos que no aparecen pueden valer V o F.</p>"
+            usados = motor._atomos_usados()
+            tablas = []
+            for i, a in enumerate(asign[:200], start=1):
+                filas = ""
+                for n, l in motor._letra_de.items():
+                    if n not in usados or n not in motor.bc.atomos:
+                        continue
+                    desc = motor.bc.atomos[n].descripcion
+                    if n not in a:
+                        valor, literal, cond, clase_v = "V o F", "—", "cualquier valor", "muted"
+                    elif a[n]:
+                        valor, literal, cond, clase_v = "V", l, desc, "v"
+                    else:
+                        valor, literal, cond, clase_v = "F", "¬" + l, "no " + desc, "fa"
+                    filas += (f'<tr><td class="f"><b>{_esc(l)}</b></td><td>{_esc(desc)}</td>'
+                              f'<td class="{clase_v}"><b>{valor}</b></td>'
+                              f'<td class="f">{_esc(literal)}</td><td>{_esc(cond)}</td></tr>')
+                tablas.append(
+                    f'<h3>Rama {i} (abierta)</h3>'
+                    f'<p class="f">{_esc(arbol.asignacion_texto(a))}</p>'
+                    f'<table><tr><th>Letra</th><th>Proposición</th><th>Valor</th>'
+                    f'<th>Literal</th><th>Condición</th></tr>{filas}</table>')
+            ramas = "".join(tablas)
+            if len(asign) > 200:
+                ramas += f"<p class='muted'>… y {len(asign) - 200} ramas más.</p>"
         elif c is False:
             ramas = "<p><b>Ninguna.</b> Todas las ramas se cerraron: la base de conocimiento es inconsistente.</p>"
 
