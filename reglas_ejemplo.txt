@@ -1,0 +1,21 @@
+Si es de día entonces voy a trabajar.
+
+Si voy a trabajar entonces tomo el autobús o manejo.
+
+No es cierto que tomo el autobús y manejo.
+
+Me quedo en casa sí y solo si no voy a trabajar.
+
+Si manejo entonces el auto tiene gasolina.
+
+Si llueve y tomo el autobús entonces llego tarde.
+
+Es de día o llueve.
+
+No es cierto que el auto tiene gasolina.
+
+Si llueve entonces llego tarde.
+
+Si me quedo en casa entonces llueve.
+
+No es cierto que llego tarde.

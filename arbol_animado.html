@@ -1,0 +1,423 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Árbol semántico</title>
+<style>
+:root{--bg:#f6f5f1;--card:#fff;--ink:#1d1c19;--muted:#6f6d66;--line:#d8d5cc;
+--acc:#2b59c3;--acc-bg:#e6edfb;--hl:#ffe08a;--ok:#1d7a3e;--ok-bg:#e3f3e8;--bad:#b42318;--bad-bg:#fbe6e3;
+--mono:ui-monospace,"Cascadia Mono",Consolas,Menlo,monospace}
+@media (prefers-color-scheme:dark){:root{--bg:#141413;--card:#1e1e1c;--ink:#ecebe5;--muted:#9d9b93;--line:#3b3a36;
+--acc:#8eaeff;--acc-bg:#1f2a44;--hl:#6b5a1c;--ok:#74d398;--ok-bg:#15301f;--bad:#ff8f84;--bad-bg:#3b1a17}}
+*{box-sizing:border-box}html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;
+display:flex;flex-direction:column}
+header{padding:10px 16px;border-bottom:1px solid var(--line);display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+header h1{font-size:1.1rem;margin:0}
+#caption{flex:1 1 320px;min-height:2.6em;padding:6px 12px;border-radius:8px;background:var(--acc-bg);
+color:var(--ink);font-size:.95rem}
+#caption.fin-ok{background:var(--ok-bg);color:var(--ok);font-weight:600}
+#caption.fin-bad{background:var(--bad-bg);color:var(--bad);font-weight:600}
+#caption .paso{color:var(--muted);font-variant-numeric:tabular-nums;margin-right:6px}
+.layout{flex:1;display:flex;min-height:0}
+aside{width:330px;flex:none;overflow:auto;border-right:1px solid var(--line);padding:12px}
+aside h2{font-size:.75rem;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);margin:14px 0 6px}
+aside h2:first-child{margin-top:0}
+.regla{display:flex;gap:8px;padding:5px 8px;border-radius:6px;border:1px solid transparent;margin-bottom:2px}
+.regla .o{font-weight:700;color:var(--acc);min-width:30px}
+.regla .f{font-family:var(--mono)}
+.regla .t{display:block;color:var(--muted);font-size:.8rem}
+.regla .m{margin-left:auto;color:var(--ok);font-weight:700}
+.regla.actual{background:var(--hl);border-color:var(--ink)}
+#aplicando{border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:var(--card);min-height:64px}
+#aplicando .grande{font-family:var(--mono);font-size:1.05rem;font-weight:700}
+.reglas-exp{display:grid;grid-template-columns:1fr;gap:3px}
+.rx{font-family:var(--mono);font-size:.78rem;padding:4px 6px;border:1px solid var(--line);border-radius:6px;background:var(--card)}
+.rx b{font-family:system-ui,sans-serif;font-size:.7rem;color:var(--muted);margin-right:4px}
+.rx.actual{background:var(--hl);border-color:var(--ink);font-weight:700}
+table.at{border-collapse:collapse;width:100%}table.at td{padding:2px 6px;border-bottom:1px solid var(--line)}
+table.at td:first-child{font-family:var(--mono);font-weight:700;width:40px}
+#lienzo{flex:1;position:relative;min-width:0;overflow:hidden;cursor:grab;touch-action:none}
+#lienzo.arrastrando{cursor:grabbing}
+svg{width:100%;height:100%;display:block}
+.nodo{transition:opacity .25s}
+.nodo rect.caja{fill:var(--card);stroke:var(--line);stroke-width:1.2}
+.nodo text{font-family:var(--mono);font-size:14px;fill:var(--ink)}
+.nodo text .org,.nodo text.org{fill:var(--muted);font-size:12px}
+.nodo text.raizlbl{fill:var(--acc);font-weight:700}
+.nodo text.marca{fill:var(--ok);font-weight:700}
+.nodo text.est{font-weight:700;font-family:system-ui,sans-serif}
+.nodo.cerrado rect.caja{fill:var(--bad-bg);stroke:var(--bad);stroke-width:2}
+.nodo.cerrado text.est{fill:var(--bad)}
+.nodo.abierto rect.caja{fill:var(--ok-bg);stroke:var(--ok);stroke-width:2}
+.nodo.abierto text.est{fill:var(--ok)}
+.nodo.nuevo rect.caja{stroke:var(--acc);stroke-width:3}
+.nodo.foco rect.caja{stroke:var(--ink);stroke-width:3;stroke-dasharray:6 4}
+rect.hl{fill:var(--hl)}
+.oculto{opacity:0;pointer-events:none}
+.fantasma{opacity:.13}
+path.arista{fill:none;stroke:var(--line);stroke-width:2;transition:opacity .25s}
+path.arista.nueva{stroke:var(--acc);stroke-width:3}
+footer{border-top:1px solid var(--line);padding:8px 12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+button{font:inherit;padding:6px 11px;border-radius:7px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--ink)}button.prim{background:var(--acc);color:#fff;border-color:var(--acc);min-width:44px}
+label{display:flex;align-items:center;gap:5px;color:var(--muted);font-size:.85rem;white-space:nowrap}
+#progreso{flex:1 1 160px}
+.aviso{color:var(--bad);font-size:.85rem}
+@media (max-width:760px){.layout{flex-direction:column}aside{width:auto;max-height:28vh;border-right:0;border-bottom:1px solid var(--line)}}
+</style></head><body>
+<header><h1 id="titulo"></h1><div id="caption"></div></header>
+<div class="layout">
+ <aside>
+  <h2>Fórmula que se aplica</h2>
+  <div id="aplicando"><span class="muted">—</span></div>
+  <h2>Reglas de expansión</h2>
+  <div class="reglas-exp" id="rexp"></div>
+  <h2>Base de conocimiento (raíz)</h2>
+  <div id="panel"></div>
+  <h2>Átomos</h2>
+  <table class="at" id="atomos"></table>
+  <h2>Resultado final</h2>
+  <div id="final"></div>
+ </aside>
+ <div id="lienzo"><svg id="svg"><g id="mundo"><g id="aristas"></g><g id="cajas"></g></g></svg></div>
+</div>
+<footer>
+ <button id="bInicio" title="Inicio">⏮</button>
+ <button id="bAtras" title="Paso anterior (←)">◀</button>
+ <button id="bPlay" class="prim" title="Reproducir / pausa (espacio)">▶</button>
+ <button id="bAdelante" title="Paso siguiente (→)">▶|</button>
+ <button id="bFin" title="Árbol completo">⏭</button>
+ <input type="range" id="progreso" min="0" value="0">
+ <label>Velocidad <input type="range" id="vel" min="1" max="10" value="4"></label>
+ <label><input type="checkbox" id="bucle" checked> Bucle</label>
+ <label><input type="checkbox" id="seguir" checked> Seguir paso</label>
+ <label><input type="checkbox" id="fantasma"> Ver estructura</label>
+ <label><input type="checkbox" id="compacto" checked> Compacto</label>
+ <button id="bMenos">−</button><button id="bMas">+</button><button id="bAjustar" title="Ajustar (F)">Ajustar</button>
+ <span class="aviso" id="aviso"></span>
+</footer>
+<script>
+const D = {"titulo": "Árbol semántico", "detalle": "", "nodos": [{"id": 1, "padre": null, "entradas": [{"num": 1, "f": "p → q", "origen": "R1", "raiz": true, "txt": "[1] R1: p → q"}, {"num": 2, "f": "q → (r ∨ s)", "origen": "R2", "raiz": true, "txt": "[2] R2: q → (r ∨ s)"}, {"num": 3, "f": "¬(r ∧ s)", "origen": "R3", "raiz": true, "txt": "[3] R3: ¬(r ∧ s)"}, {"num": 4, "f": "t ↔ ¬q", "origen": "R4", "raiz": true, "txt": "[4] R4: t ↔ ¬q"}, {"num": 5, "f": "s → u", "origen": "R5", "raiz": true, "txt": "[5] R5: s → u"}, {"num": 6, "f": "(v ∧ r) → w", "origen": "R6", "raiz": true, "txt": "[6] R6: (v ∧ r) → w"}, {"num": 7, "f": "p ∨ v", "origen": "R7", "raiz": true, "txt": "[7] R7: p ∨ v"}, {"num": 8, "f": "v → w", "origen": "R8", "raiz": true, "txt": "[8] R8: v → w"}, {"num": 9, "f": "t → v", "origen": "R9", "raiz": true, "txt": "[9] R9: t → v"}, {"num": 10, "f": "¬u", "origen": "H1", "raiz": true, "txt": "[10] H1: ¬u"}, {"num": 11, "f": "¬w", "origen": "H2", "raiz": true, "txt": "[11] H2: ¬w"}], "ocultas": 0, "estado": "", "estado_txt": "", "estado_corto": ""}, {"id": 2, "padre": 1, "entradas": [{"num": 12, "f": "¬p", "origen": "→ de [1]", "raiz": false, "txt": "[12] ¬p   (→ de [1])"}], "ocultas": 0, "estado": "", "estado_txt": "", "estado_corto": ""}, {"id": 4, "padre": 2, "entradas": [{"num": 14, "f": "¬q", "origen": "→ de [2]", "raiz": false, "txt": "[14] ¬q   (→ de [2])"}], "ocultas": 0, "estado": "", "estado_txt": "", "estado_corto": ""}, {"id": 6, "padre": 4, "entradas": [{"num": 16, "f": "¬r", "origen": "¬∧ de [3]", "raiz": false, "txt": "[16] ¬r   (¬∧ de [3])"}], "ocultas": 0, "estado": "", "estado_txt": "", "estado_corto": ""}, {"id": 8, "padre": 6, "entradas": [{"num": 18, "f": "t", "origen": "↔ de [4]", "raiz": false, "txt": "[18] t   (↔ de [4])"}, {"num": 19, "f": "¬q", "origen": "↔ de [4]", "raiz": false, "txt": "[19] ¬q   (↔ de [4])"}], "ocultas": 0, "estado": "", "estado_txt": "", "estado_corto": ""}, {"id": 10, "padre": 8, "entradas": [{"num": 22, "f": "¬s", "origen": "→ de [5]", "raiz": false, "txt": "[22] ¬s   (→ de [5])"}], "ocultas": 0, "estado": "", "estado_txt": "", "estado_corto": ""}, {"id": 12, "padre": 10, "entradas": [{"num": 24, "f": "¬(v ∧ r)", "origen": "→ de [6]", "raiz": false, "txt": "[24] ¬(v ∧ r)   (→ de [6])"}], "ocultas": 0, "estado": "", "estado_txt": "", "estado_corto": ""}, {"id": 14, "padre": 12, "entradas": [{"num": 26, "f": "¬v", "origen": "¬∧ de [24]", "raiz": false, "txt": "[26] ¬v   (¬∧ de [24])"}], "ocultas": 0, "estado": "", "estado_txt": "", "estado_corto": ""}, {"id": 16, "padre": 14, "entradas": [{"num": 28, "f": "p", "origen": "∨ de [7]", "raiz": false, "txt": "[28] p   (∨ de [7])"}], "ocultas": 0, "estado": "cerrado", "estado_txt": "✕ CERRADA (p y ¬p)", "estado_corto": "✕ p, ¬p"}, {"id": 17, "padre": 14, "entradas": [{"num": 29, "f": "v", "origen": "∨ de [7]", "raiz": false, "txt": "[29] v   (∨ de [7])"}], "ocultas": 0, "estado": "cerrado", "estado_txt": "✕ CERRADA (v y ¬v)", "estado_corto": "✕ v, ¬v"}, {"id": 15, "padre": 12, "entradas": [{"num": 27, "f": "¬r", "origen": "¬∧ de [24]", "raiz": false, "txt": "[27] ¬r   (¬∧ de [24])"}], "ocultas": 0, "estado": "", "estado_txt": "", "estado_corto": ""}, {"id": 18, "padre": 15, "entradas": [{"num": 30, "f": "p", "origen": "∨ de [7]", "raiz": false, "txt": "[30] p   (∨ de [7])"}], "ocultas": 0, "estado": "cerrado", "estado_txt": "✕ CERRADA (p y ¬p)", "estado_corto": "✕ p, ¬p"}, {"id": 19, "padre": 15, "entradas": [{"num": 31, "f": "v", "origen": "∨ de [7]", "raiz": false, "txt": "[31] v   (∨ de [7])"}], "ocultas": 0, "estado": "", "estado_txt": "", "estado_corto": ""}, {"id": 20, "padre": 19, "entradas": [{"num": 32, "f": "¬v", "origen": "→ de [8]", "raiz": false, "txt": "[32] ¬v   (→ de [8])"}], "ocultas": 0, "estado": "cerrado", "estado_txt": "✕ CERRADA (v y ¬v)", "estado_corto": "✕ v, ¬v"}, {"id": 21, "padre": 19, "entradas": [{"num": 33, "f": "w", "origen": "→ de [8]", "raiz": false, "txt": "[33] w   (→ de [8])"}], "ocultas": 0, "estado": "cerrado", "estado_txt": "✕ CERRADA (w y ¬w)", "estado_corto": "✕ w, ¬w"}, {"id": 13, "padre": 10, "entradas": [{"num": 25, "f": "w", "origen": "→ de [6]", "raiz": false, "txt": "[25] w   (→ de [6])"}], "ocultas": 0, "estado": "cerrado", "estado_txt": "✕ CERRADA (w y ¬w)", "estado_corto": "✕ w, ¬w"}, {"id": 11, "padre": 8, "entradas": [{"num": 23, "f": "u", "origen": "→ de [5]", "raiz": false, "txt": "[23] u   (→ de [5])"}], "ocultas": 0, "estado": "cerrado", "estado_txt": "✕ CERRADA (u y ¬u)", "estado_corto": "✕ u, ¬u"}, {"id": 9, "padre": 6, "entradas": [{"num": 20, "f": "¬t", "origen": "↔ de [4]", "raiz": false, "txt": "[20] ¬t   (↔ de [4])"}, {"num": 21, "f": "¬¬q", "origen": "↔ de [4]", "raiz": false, "txt": "[21] ¬¬q   (↔ de [4])"}], "ocultas": 0, "estado": "", "estado_txt": "", "estado_corto": ""}, {"id": 22, "padre": 9, "entradas": [{"num": 34, "f": "q", "origen": "¬¬ de [21]", "raiz": false, "txt": "[34] q   (¬¬ de [21])"}], "ocultas": 0, "estado": "cerrado", "estado_txt": "✕ CERRADA (q y ¬q)", "estado_corto": "✕ q, ¬q"}, {"id": 7, "padre": 4, "entradas": [{"num": 17, "f": "¬s", "origen": "¬∧ de [3]", "raiz": false, "txt": "[17] ¬s   (¬∧ de [3])"}], "ocultas": 0, "estado": "", "estado_txt": "", "estado_corto": ""}, {"id": 23, "padre": 7, "entradas": [{"num": 35, "f": "t", "origen": "↔ de [4]", "raiz": false, "txt": "[35] t   (↔ de [4])"}, {"num": 36, "f": "¬q", "origen": "↔ de [4]", "raiz": false, "txt": "[36] ¬q   (↔ de [4])"}], "ocultas": 0, "estado": "", "estado_txt": "", "estado_corto": ""}, {"id": 25, "padre": 23, "entradas": [{"num": 39, "f": "¬s", "origen": "→ de [5]", "raiz": false, "txt": "[39] ¬s   (→ de [5])"}], "ocultas": 0, "estado": "", "estado_txt": "", "estado_corto": ""}, {"id": 27, "padre": 25, "entradas": [{"num": 41, "f": "¬(v ∧ r)", "origen": "→ de [6]", "raiz": false, "txt": "[41] ¬(v ∧ r)   (→ de [6])"}], "ocultas": 0, "estado": "", "estado_txt": "", "estado_corto": ""}, {"id": 29, "padre": 27, "entradas": [{"num": 43, "f": "¬v", "origen": "¬∧ de [41]", "raiz": false, "txt": "[43] ¬v   (¬∧ de [41])"}], "ocultas": 0, "estado": "", "estado_txt": "", "estado_corto": ""}, {"id": 31, "padre": 29, "entradas": [{"num": 45, "f": "p", "origen": "∨ de [7]", "raiz": false, "txt": "[45] p   (∨ de [7])"}], "ocultas": 0, "estado": "cerrado", "estado_txt": "✕ CERRADA (p y ¬p)", "estado_corto": "✕ p, ¬p"}, {"id": 32, "padre": 29, "entradas": [{"num": 46, "f": "v", "origen": "∨ de [7]", "raiz": false, "txt": "[46] v   (∨ de [7])"}], "ocultas": 0, "estado": "cerrado", "estado_txt": "✕ CERRADA (v y ¬v)", "estado_corto": "✕ v, ¬v"}, {"id": 30, "padre": 27, "entradas": [{"num": 44, "f": "¬r", "origen": "¬∧ de [41]", "raiz": false, "txt": "[44] ¬r   (¬∧ de [41])"}], "ocultas": 0, "estado": "", "estado_txt": "", "estado_corto": ""}, {"id": 33, "padre": 30, "entradas": [{"num": 47, "f": "p", "origen": "∨ de [7]", "raiz": false, "txt": "[47] p   (∨ de [7])"}], "ocultas": 0, "estado": "cerrado", "estado_txt": "✕ CERRADA (p y ¬p)", "estado_corto": "✕ p, ¬p"}, {"id": 34, "padre": 30, "entradas": [{"num": 48, "f": "v", "origen": "∨ de [7]", "raiz": false, "txt": "[48] v   (∨ de [7])"}], "ocultas": 0, "estado": "", "estado_txt": "", "estado_corto": ""}, {"id": 35, "padre": 34, "entradas": [{"num": 49, "f": "¬v", "origen": "→ de [8]", "raiz": false, "txt": "[49] ¬v   (→ de [8])"}], "ocultas": 0, "estado": "cerrado", "estado_txt": "✕ CERRADA (v y ¬v)", "estado_corto": "✕ v, ¬v"}, {"id": 36, "padre": 34, "entradas": [{"num": 50, "f": "w", "origen": "→ de [8]", "raiz": false, "txt": "[50] w   (→ de [8])"}], "ocultas": 0, "estado": "cerrado", "estado_txt": "✕ CERRADA (w y ¬w)", "estado_corto": "✕ w, ¬w"}, {"id": 28, "padre": 25, "entradas": [{"num": 42, "f": "w", "origen": "→ de [6]", "raiz": false, "txt": "[42] w   (→ de [6])"}], "ocultas": 0, "estado": "cerrado", "estado_txt": "✕ CERRADA (w y ¬w)", "estado_corto": "✕ w, ¬w"}, {"id": 26, "padre": 23, "entradas": [{"num": 40, "f": "u", "origen": "→ de [5]", "raiz": false, "txt": "[40] u   (→ de [5])"}], "ocultas": 0, "estado": "cerrado", "estado_txt": "✕ CERRADA (u y ¬u)", "estado_corto": "✕ u, ¬u"}, {"id": 24, "padre": 7, "entradas": [{"num": 37, "f": "¬t", "origen": "↔ de [4]", "raiz": false, "txt": "[37] ¬t   (↔ de [4])"}, {"num": 38, "f": "¬¬q", "origen": "↔ de [4]", "raiz": false, "txt": "[38] ¬¬q   (↔ de [4])"}], "ocultas": 0, "estado": "", "estado_txt": "", "estado_corto": ""}, {"id": 37, "padre": 24, "entradas": [{"num": 51, "f": "q", "origen": "¬¬ de [38]", "raiz": false, "txt": "[51] q   (¬¬ de [38])"}], "ocultas": 0, "estado": "cerrado", "estado_txt": "✕ CERRADA (q y ¬q)", "estado_corto": "✕ q, ¬q"}, {"id": 5, "padre": 2, "entradas": [{"num": 15, "f": "r ∨ s", "origen": "→ de [2]", "raiz": false, "txt": "[15] r ∨ s   (→ de [2])"}], "ocultas": 0, "estado": "", "estado_txt": "", "estado_corto": ""}, {"id": 38, "padre": 5, "entradas": [{"num": 52, "f": "r", "origen": "∨ de [15]", "raiz": false, "txt": "[52] r   (∨ de [15])"}], "ocultas": 0, "estado": "", "estado_txt": "", "estado_corto": ""}, {"id": 40, "padre": 38, "entradas": [{"num": 54, "f": "¬r", "origen": "¬∧ de [3]", "raiz": false, "txt": "[54] ¬r   (¬∧ de [3])"}], "ocultas": 0, "estado": "cerrado", "estado_txt": "✕ CERRADA (r y ¬r)", "estado_corto": "✕ r, ¬r"}, {"id": 41, "padre": 38, "entradas": [{"num": 55, "f": "¬s", "origen": "¬∧ de [3]", "raiz": false, "txt": "[55] ¬s   (¬∧ de [3])"}], "ocultas": 0, "estado": "", "estado_txt": "", "estado_corto": ""}, {"id": 42, "padre": 41, "entradas": [{"num": 56, "f": "t", "origen": "↔ de [4]", "raiz": false, "txt": "[56] t   (↔ de [4])"}, {"num": 57, "f": "¬q", "origen": "↔ de [4]", "raiz": false, "txt": "[57] ¬q   (↔ de [4])"}], "ocultas": 0, "estado": "", "estado_txt": "", "estado_corto": ""}, {"id": 44, "padre": 42, "entradas": [{"num": 60, "f": "¬s", "origen": "→ de [5]", "raiz": false, "txt": "[60] ¬s   (→ de [5])"}], "ocultas": 0, "estado": "", "estado_txt": "", "estado_corto": ""}, {"id": 46, "padre": 44, "entradas": [{"num": 62, "f": "¬(v ∧ r)", "origen": "→ de [6]", "raiz": false, "txt": "[62] ¬(v ∧ r)   (→ de [6])"}], "ocultas": 0, "estado": "", "estado_txt": "", "estado_corto": ""}, {"id": 48, "padre": 46, "entradas": [{"num": 64, "f": "¬v", "origen": "¬∧ de [62]", "raiz": false, "txt": "[64] ¬v   (¬∧ de [62])"}], "ocultas": 0, "estado": "", "estado_txt": "", "estado_corto": ""}, {"id": 50, "padre": 48, "entradas": [{"num": 66, "f": "p", "origen": "∨ de [7]", "raiz": false, "txt": "[66] p   (∨ de [7])"}], "ocultas": 0, "estado": "cerrado", "estado_txt": "✕ CERRADA (p y ¬p)", "estado_corto": "✕ p, ¬p"}, {"id": 51, "padre": 48, "entradas": [{"num": 67, "f": "v", "origen": "∨ de [7]", "raiz": false, "txt": "[67] v   (∨ de [7])"}], "ocultas": 0, "estado": "cerrado", "estado_txt": "✕ CERRADA (v y ¬v)", "estado_corto": "✕ v, ¬v"}, {"id": 49, "padre": 46, "entradas": [{"num": 65, "f": "¬r", "origen": "¬∧ de [62]", "raiz": false, "txt": "[65] ¬r   (¬∧ de [62])"}], "ocultas": 0, "estado": "cerrado", "estado_txt": "✕ CERRADA (r y ¬r)", "estado_corto": "✕ r, ¬r"}, {"id": 47, "padre": 44, "entradas": [{"num": 63, "f": "w", "origen": "→ de [6]", "raiz": false, "txt": "[63] w   (→ de [6])"}], "ocultas": 0, "estado": "cerrado", "estado_txt": "✕ CERRADA (w y ¬w)", "estado_corto": "✕ w, ¬w"}, {"id": 45, "padre": 42, "entradas": [{"num": 61, "f": "u", "origen": "→ de [5]", "raiz": false, "txt": "[61] u   (→ de [5])"}], "ocultas": 0, "estado": "cerrado", "estado_txt": "✕ CERRADA (u y ¬u)", "estado_corto": "✕ u, ¬u"}, {"id": 43, "padre": 41, "entradas": [{"num": 58, "f": "¬t", "origen": "↔ de [4]", "raiz": false, "txt": "[58] ¬t   (↔ de [4])"}, {"num": 59, "f": "¬¬q", "origen": "↔ de [4]", "raiz": false, "txt": "[59] ¬¬q   (↔ de [4])"}], "ocultas": 0, "estado": "", "estado_txt": "", "estado_corto": ""}, {"id": 52, "padre": 43, "entradas": [{"num": 68, "f": "q", "origen": "¬¬ de [59]", "raiz": false, "txt": "[68] q   (¬¬ de [59])"}], "ocultas": 0, "estado": "", "estado_txt": "", "estado_corto": ""}, {"id": 53, "padre": 52, "entradas": [{"num": 69, "f": "¬s", "origen": "→ de [5]", "raiz": false, "txt": "[69] ¬s   (→ de [5])"}], "ocultas": 0, "estado": "", "estado_txt": "", "estado_corto": ""}, {"id": 55, "padre": 53, "entradas": [{"num": 71, "f": "¬(v ∧ r)", "origen": "→ de [6]", "raiz": false, "txt": "[71] ¬(v ∧ r)   (→ de [6])"}], "ocultas": 0, "estado": "", "estado_txt": "", "estado_corto": ""}, {"id": 57, "padre": 55, "entradas": [{"num": 73, "f": "¬v", "origen": "¬∧ de [71]", "raiz": false, "txt": "[73] ¬v   (¬∧ de [71])"}], "ocultas": 0, "estado": "", "estado_txt": "", "estado_corto": ""}, {"id": 59, "padre": 57, "entradas": [{"num": 75, "f": "p", "origen": "∨ de [7]", "raiz": false, "txt": "[75] p   (∨ de [7])"}], "ocultas": 0, "estado": "cerrado", "estado_txt": "✕ CERRADA (p y ¬p)", "estado_corto": "✕ p, ¬p"}, {"id": 60, "padre": 57, "entradas": [{"num": 76, "f": "v", "origen": "∨ de [7]", "raiz": false, "txt": "[76] v   (∨ de [7])"}], "ocultas": 0, "estado": "cerrado", "estado_txt": "✕ CERRADA (v y ¬v)", "estado_corto": "✕ v, ¬v"}, {"id": 58, "padre": 55, "entradas": [{"num": 74, "f": "¬r", "origen": "¬∧ de [71]", "raiz": false, "txt": "[74] ¬r   (¬∧ de [71])"}], "ocultas": 0, "estado": "cerrado", "estado_txt": "✕ CERRADA (r y ¬r)", "estado_corto": "✕ r, ¬r"}, {"id": 56, "padre": 53, "entradas": [{"num": 72, "f": "w", "origen": "→ de [6]", "raiz": false, "txt": "[72] w   (→ de [6])"}], "ocultas": 0, "estado": "cerrado", "estado_txt": "✕ CERRADA (w y ¬w)", "estado_corto": "✕ w, ¬w"}, {"id": 54, "padre": 52, "entradas": [{"num": 70, "f": "u", "origen": "→ de [5]", "raiz": false, "txt": "[70] u   (→ de [5])"}], "ocultas": 0, "estado": "cerrado", "estado_txt": "✕ CERRADA (u y ¬u)", "estado_corto": "✕ u, ¬u"}, {"id": 39, "padre": 5, "entradas": [{"num": 53, "f": "s", "origen": "∨ de [15]", "raiz": false, "txt": "[53] s   (∨ de [15])"}], "ocultas": 0, "estado": "", "estado_txt": "", "estado_corto": ""}, {"id": 61, "padre": 39, "entradas": [{"num": 77, "f": "¬r", "origen": "¬∧ de [3]", "raiz": false, "txt": "[77] ¬r   (¬∧ de [3])"}], "ocultas": 0, "estado": "", "estado_txt": "", "estado_corto": ""}, {"id": 63, "padre": 61, "entradas": [{"num": 79, "f": "t", "origen": "↔ de [4]", "raiz": false, "txt": "[79] t   (↔ de [4])"}, {"num": 80, "f": "¬q", "origen": "↔ de [4]", "raiz": false, "txt": "[80] ¬q   (↔ de [4])"}], "ocultas": 0, "estado": "", "estado_txt": "", "estado_corto": ""}, {"id": 65, "padre": 63, "entradas": [{"num": 83, "f": "¬s", "origen": "→ de [5]", "raiz": false, "txt": "[83] ¬s   (→ de [5])"}], "ocultas": 0, "estado": "cerrado", "estado_txt": "✕ CERRADA (s y ¬s)", "estado_corto": "✕ s, ¬s"}, {"id": 66, "padre": 63, "entradas": [{"num": 84, "f": "u", "origen": "→ de [5]", "raiz": false, "txt": "[84] u   (→ de [5])"}], "ocultas": 0, "estado": "cerrado", "estado_txt": "✕ CERRADA (u y ¬u)", "estado_corto": "✕ u, ¬u"}, {"id": 64, "padre": 61, "entradas": [{"num": 81, "f": "¬t", "origen": "↔ de [4]", "raiz": false, "txt": "[81] ¬t   (↔ de [4])"}, {"num": 82, "f": "¬¬q", "origen": "↔ de [4]", "raiz": false, "txt": "[82] ¬¬q   (↔ de [4])"}], "ocultas": 0, "estado": "", "estado_txt": "", "estado_corto": ""}, {"id": 67, "padre": 64, "entradas": [{"num": 85, "f": "q", "origen": "¬¬ de [82]", "raiz": false, "txt": "[85] q   (¬¬ de [82])"}], "ocultas": 0, "estado": "", "estado_txt": "", "estado_corto": ""}, {"id": 68, "padre": 67, "entradas": [{"num": 86, "f": "¬s", "origen": "→ de [5]", "raiz": false, "txt": "[86] ¬s   (→ de [5])"}], "ocultas": 0, "estado": "cerrado", "estado_txt": "✕ CERRADA (s y ¬s)", "estado_corto": "✕ s, ¬s"}, {"id": 69, "padre": 67, "entradas": [{"num": 87, "f": "u", "origen": "→ de [5]", "raiz": false, "txt": "[87] u   (→ de [5])"}], "ocultas": 0, "estado": "cerrado", "estado_txt": "✕ CERRADA (u y ¬u)", "estado_corto": "✕ u, ¬u"}, {"id": 62, "padre": 39, "entradas": [{"num": 78, "f": "¬s", "origen": "¬∧ de [3]", "raiz": false, "txt": "[78] ¬s   (¬∧ de [3])"}], "ocultas": 0, "estado": "cerrado", "estado_txt": "✕ CERRADA (s y ¬s)", "estado_corto": "✕ s, ¬s"}, {"id": 3, "padre": 1, "entradas": [{"num": 13, "f": "q", "origen": "→ de [1]", "raiz": false, "txt": "[13] q   (→ de [1])"}], "ocultas": 0, "estado": "", "estado_txt": "", "estado_corto": ""}, {"id": 70, "padre": 3, "entradas": [{"num": 88, "f": "¬q", "origen": "→ de [2]", "raiz": false, "txt": "[88] ¬q   (→ de [2])"}], "ocultas": 0, "estado": "cerrado", "estado_txt": "✕ CERRADA (q y ¬q)", "estado_corto": "✕ q, ¬q"}, {"id": 71, "padre": 3, "entradas": [{"num": 89, "f": "r ∨ s", "origen": "→ de [2]", "raiz": false, "txt": "[89] r ∨ s   (→ de [2])"}], "ocultas": 0, "estado": "", "estado_txt": "", "estado_corto": ""}, {"id": 72, "padre": 71, "entradas": [{"num": 90, "f": "r", "origen": "∨ de [89]", "raiz": false, "txt": "[90] r   (∨ de [89])"}], "ocultas": 0, "estado": "", "estado_txt": "", "estado_corto": ""}, {"id": 74, "padre": 72, "entradas": [{"num": 92, "f": "¬r", "origen": "¬∧ de [3]", "raiz": false, "txt": "[92] ¬r   (¬∧ de [3])"}], "ocultas": 0, "estado": "cerrado", "estado_txt": "✕ CERRADA (r y ¬r)", "estado_corto": "✕ r, ¬r"}, {"id": 75, "padre": 72, "entradas": [{"num": 93, "f": "¬s", "origen": "¬∧ de [3]", "raiz": false, "txt": "[93] ¬s   (¬∧ de [3])"}], "ocultas": 0, "estado": "", "estado_txt": "", "estado_corto": ""}, {"id": 76, "padre": 75, "entradas": [{"num": 94, "f": "t", "origen": "↔ de [4]", "raiz": false, "txt": "[94] t   (↔ de [4])"}, {"num": 95, "f": "¬q", "origen": "↔ de [4]", "raiz": false, "txt": "[95] ¬q   (↔ de [4])"}], "ocultas": 0, "estado": "cerrado", "estado_txt": "✕ CERRADA (q y ¬q)", "estado_corto": "✕ q, ¬q"}, {"id": 77, "padre": 75, "entradas": [{"num": 96, "f": "¬t", "origen": "↔ de [4]", "raiz": false, "txt": "[96] ¬t   (↔ de [4])"}, {"num": 97, "f": "¬¬q", "origen": "↔ de [4]", "raiz": false, "txt": "[97] ¬¬q   (↔ de [4])"}], "ocultas": 0, "estado": "", "estado_txt": "", "estado_corto": ""}, {"id": 78, "padre": 77, "entradas": [{"num": 98, "f": "q", "origen": "¬¬ de [97]", "raiz": false, "txt": "[98] q   (¬¬ de [97])"}], "ocultas": 0, "estado": "", "estado_txt": "", "estado_corto": ""}, {"id": 79, "padre": 78, "entradas": [{"num": 99, "f": "¬s", "origen": "→ de [5]", "raiz": false, "txt": "[99] ¬s   (→ de [5])"}], "ocultas": 0, "estado": "", "estado_txt": "", "estado_corto": ""}, {"id": 81, "padre": 79, "entradas": [{"num": 101, "f": "¬(v ∧ r)", "origen": "→ de [6]", "raiz": false, "txt": "[101] ¬(v ∧ r)   (→ de [6])"}], "ocultas": 0, "estado": "", "estado_txt": "", "estado_corto": ""}, {"id": 83, "padre": 81, "entradas": [{"num": 103, "f": "¬v", "origen": "¬∧ de [101]", "raiz": false, "txt": "[103] ¬v   (¬∧ de [101])"}], "ocultas": 0, "estado": "", "estado_txt": "", "estado_corto": ""}, {"id": 85, "padre": 83, "entradas": [{"num": 105, "f": "p", "origen": "∨ de [7]", "raiz": false, "txt": "[105] p   (∨ de [7])"}], "ocultas": 0, "estado": "", "estado_txt": "", "estado_corto": ""}, {"id": 87, "padre": 85, "entradas": [{"num": 107, "f": "¬v", "origen": "→ de [8]", "raiz": false, "txt": "[107] ¬v   (→ de [8])"}], "ocultas": 0, "estado": "", "estado_txt": "", "estado_corto": ""}, {"id": 89, "padre": 87, "entradas": [{"num": 109, "f": "¬t", "origen": "→ de [9]", "raiz": false, "txt": "[109] ¬t   (→ de [9])"}], "ocultas": 0, "estado": "abierto", "estado_txt": "○ ABIERTA → p = V, q = V, r = V, s = F, t = F, u = F, v = F, w = F", "estado_corto": "○ abierta"}, {"id": 90, "padre": 87, "entradas": [{"num": 110, "f": "v", "origen": "→ de [9]", "raiz": false, "txt": "[110] v   (→ de [9])"}], "ocultas": 0, "estado": "cerrado", "estado_txt": "✕ CERRADA (v y ¬v)", "estado_corto": "✕ v, ¬v"}, {"id": 88, "padre": 85, "entradas": [{"num": 108, "f": "w", "origen": "→ de [8]", "raiz": false, "txt": "[108] w   (→ de [8])"}], "ocultas": 0, "estado": "cerrado", "estado_txt": "✕ CERRADA (w y ¬w)", "estado_corto": "✕ w, ¬w"}, {"id": 86, "padre": 83, "entradas": [{"num": 106, "f": "v", "origen": "∨ de [7]", "raiz": false, "txt": "[106] v   (∨ de [7])"}], "ocultas": 0, "estado": "cerrado", "estado_txt": "✕ CERRADA (v y ¬v)", "estado_corto": "✕ v, ¬v"}, {"id": 84, "padre": 81, "entradas": [{"num": 104, "f": "¬r", "origen": "¬∧ de [101]", "raiz": false, "txt": "[104] ¬r   (¬∧ de [101])"}], "ocultas": 0, "estado": "cerrado", "estado_txt": "✕ CERRADA (r y ¬r)", "estado_corto": "✕ r, ¬r"}, {"id": 82, "padre": 79, "entradas": [{"num": 102, "f": "w", "origen": "→ de [6]", "raiz": false, "txt": "[102] w   (→ de [6])"}], "ocultas": 0, "estado": "cerrado", "estado_txt": "✕ CERRADA (w y ¬w)", "estado_corto": "✕ w, ¬w"}, {"id": 80, "padre": 78, "entradas": [{"num": 100, "f": "u", "origen": "→ de [5]", "raiz": false, "txt": "[100] u   (→ de [5])"}], "ocultas": 0, "estado": "cerrado", "estado_txt": "✕ CERRADA (u y ¬u)", "estado_corto": "✕ u, ¬u"}, {"id": 73, "padre": 71, "entradas": [{"num": 91, "f": "s", "origen": "∨ de [89]", "raiz": false, "txt": "[91] s   (∨ de [89])"}], "ocultas": 0, "estado": "", "estado_txt": "", "estado_corto": ""}, {"id": 91, "padre": 73, "entradas": [{"num": 111, "f": "¬r", "origen": "¬∧ de [3]", "raiz": false, "txt": "[111] ¬r   (¬∧ de [3])"}], "ocultas": 0, "estado": "", "estado_txt": "", "estado_corto": ""}, {"id": 93, "padre": 91, "entradas": [{"num": 113, "f": "t", "origen": "↔ de [4]", "raiz": false, "txt": "[113] t   (↔ de [4])"}, {"num": 114, "f": "¬q", "origen": "↔ de [4]", "raiz": false, "txt": "[114] ¬q   (↔ de [4])"}], "ocultas": 0, "estado": "cerrado", "estado_txt": "✕ CERRADA (q y ¬q)", "estado_corto": "✕ q, ¬q"}, {"id": 94, "padre": 91, "entradas": [{"num": 115, "f": "¬t", "origen": "↔ de [4]", "raiz": false, "txt": "[115] ¬t   (↔ de [4])"}, {"num": 116, "f": "¬¬q", "origen": "↔ de [4]", "raiz": false, "txt": "[116] ¬¬q   (↔ de [4])"}], "ocultas": 0, "estado": "", "estado_txt": "", "estado_corto": ""}, {"id": 95, "padre": 94, "entradas": [{"num": 117, "f": "q", "origen": "¬¬ de [116]", "raiz": false, "txt": "[117] q   (¬¬ de [116])"}], "ocultas": 0, "estado": "", "estado_txt": "", "estado_corto": ""}, {"id": 96, "padre": 95, "entradas": [{"num": 118, "f": "¬s", "origen": "→ de [5]", "raiz": false, "txt": "[118] ¬s   (→ de [5])"}], "ocultas": 0, "estado": "cerrado", "estado_txt": "✕ CERRADA (s y ¬s)", "estado_corto": "✕ s, ¬s"}, {"id": 97, "padre": 95, "entradas": [{"num": 119, "f": "u", "origen": "→ de [5]", "raiz": false, "txt": "[119] u   (→ de [5])"}], "ocultas": 0, "estado": "cerrado", "estado_txt": "✕ CERRADA (u y ¬u)", "estado_corto": "✕ u, ¬u"}, {"id": 92, "padre": 73, "entradas": [{"num": 112, "f": "¬s", "origen": "¬∧ de [3]", "raiz": false, "txt": "[112] ¬s   (¬∧ de [3])"}], "ocultas": 0, "estado": "cerrado", "estado_txt": "✕ CERRADA (s y ¬s)", "estado_corto": "✕ s, ¬s"}], "pasos": [{"t": "inicio", "nodo": 1}, {"t": "aplicar", "e": 1, "en": 1, "regla": "→", "tipo": "β", "nuevos": [2, 3]}, {"t": "aplicar", "e": 2, "en": 2, "regla": "→", "tipo": "β", "nuevos": [4, 5]}, {"t": "aplicar", "e": 3, "en": 4, "regla": "¬∧", "tipo": "β", "nuevos": [6, 7]}, {"t": "aplicar", "e": 4, "en": 6, "regla": "↔", "tipo": "β", "nuevos": [8, 9]}, {"t": "aplicar", "e": 5, "en": 8, "regla": "→", "tipo": "β", "nuevos": [10, 11]}, {"t": "aplicar", "e": 6, "en": 10, "regla": "→", "tipo": "β", "nuevos": [12, 13]}, {"t": "aplicar", "e": 24, "en": 12, "regla": "¬∧", "tipo": "β", "nuevos": [14, 15]}, {"t": "aplicar", "e": 7, "en": 14, "regla": "∨", "tipo": "β", "nuevos": [16, 17]}, {"t": "cerrar", "nodo": 16}, {"t": "cerrar", "nodo": 17}, {"t": "aplicar", "e": 7, "en": 15, "regla": "∨", "tipo": "β", "nuevos": [18, 19]}, {"t": "cerrar", "nodo": 18}, {"t": "aplicar", "e": 8, "en": 19, "regla": "→", "tipo": "β", "nuevos": [20, 21]}, {"t": "cerrar", "nodo": 20}, {"t": "cerrar", "nodo": 21}, {"t": "cerrar", "nodo": 13}, {"t": "cerrar", "nodo": 11}, {"t": "aplicar", "e": 21, "en": 9, "regla": "¬¬", "tipo": "α", "nuevos": [22]}, {"t": "cerrar", "nodo": 22}, {"t": "aplicar", "e": 4, "en": 7, "regla": "↔", "tipo": "β", "nuevos": [23, 24]}, {"t": "aplicar", "e": 5, "en": 23, "regla": "→", "tipo": "β", "nuevos": [25, 26]}, {"t": "aplicar", "e": 6, "en": 25, "regla": "→", "tipo": "β", "nuevos": [27, 28]}, {"t": "aplicar", "e": 41, "en": 27, "regla": "¬∧", "tipo": "β", "nuevos": [29, 30]}, {"t": "aplicar", "e": 7, "en": 29, "regla": "∨", "tipo": "β", "nuevos": [31, 32]}, {"t": "cerrar", "nodo": 31}, {"t": "cerrar", "nodo": 32}, {"t": "aplicar", "e": 7, "en": 30, "regla": "∨", "tipo": "β", "nuevos": [33, 34]}, {"t": "cerrar", "nodo": 33}, {"t": "aplicar", "e": 8, "en": 34, "regla": "→", "tipo": "β", "nuevos": [35, 36]}, {"t": "cerrar", "nodo": 35}, {"t": "cerrar", "nodo": 36}, {"t": "cerrar", "nodo": 28}, {"t": "cerrar", "nodo": 26}, {"t": "aplicar", "e": 38, "en": 24, "regla": "¬¬", "tipo": "α", "nuevos": [37]}, {"t": "cerrar", "nodo": 37}, {"t": "aplicar", "e": 15, "en": 5, "regla": "∨", "tipo": "β", "nuevos": [38, 39]}, {"t": "aplicar", "e": 3, "en": 38, "regla": "¬∧", "tipo": "β", "nuevos": [40, 41]}, {"t": "cerrar", "nodo": 40}, {"t": "aplicar", "e": 4, "en": 41, "regla": "↔", "tipo": "β", "nuevos": [42, 43]}, {"t": "aplicar", "e": 5, "en": 42, "regla": "→", "tipo": "β", "nuevos": [44, 45]}, {"t": "aplicar", "e": 6, "en": 44, "regla": "→", "tipo": "β", "nuevos": [46, 47]}, {"t": "aplicar", "e": 62, "en": 46, "regla": "¬∧", "tipo": "β", "nuevos": [48, 49]}, {"t": "aplicar", "e": 7, "en": 48, "regla": "∨", "tipo": "β", "nuevos": [50, 51]}, {"t": "cerrar", "nodo": 50}, {"t": "cerrar", "nodo": 51}, {"t": "cerrar", "nodo": 49}, {"t": "cerrar", "nodo": 47}, {"t": "cerrar", "nodo": 45}, {"t": "aplicar", "e": 59, "en": 43, "regla": "¬¬", "tipo": "α", "nuevos": [52]}, {"t": "aplicar", "e": 5, "en": 52, "regla": "→", "tipo": "β", "nuevos": [53, 54]}, {"t": "aplicar", "e": 6, "en": 53, "regla": "→", "tipo": "β", "nuevos": [55, 56]}, {"t": "aplicar", "e": 71, "en": 55, "regla": "¬∧", "tipo": "β", "nuevos": [57, 58]}, {"t": "aplicar", "e": 7, "en": 57, "regla": "∨", "tipo": "β", "nuevos": [59, 60]}, {"t": "cerrar", "nodo": 59}, {"t": "cerrar", "nodo": 60}, {"t": "cerrar", "nodo": 58}, {"t": "cerrar", "nodo": 56}, {"t": "cerrar", "nodo": 54}, {"t": "aplicar", "e": 3, "en": 39, "regla": "¬∧", "tipo": "β", "nuevos": [61, 62]}, {"t": "aplicar", "e": 4, "en": 61, "regla": "↔", "tipo": "β", "nuevos": [63, 64]}, {"t": "aplicar", "e": 5, "en": 63, "regla": "→", "tipo": "β", "nuevos": [65, 66]}, {"t": "cerrar", "nodo": 65}, {"t": "cerrar", "nodo": 66}, {"t": "aplicar", "e": 82, "en": 64, "regla": "¬¬", "tipo": "α", "nuevos": [67]}, {"t": "aplicar", "e": 5, "en": 67, "regla": "→", "tipo": "β", "nuevos": [68, 69]}, {"t": "cerrar", "nodo": 68}, {"t": "cerrar", "nodo": 69}, {"t": "cerrar", "nodo": 62}, {"t": "aplicar", "e": 2, "en": 3, "regla": "→", "tipo": "β", "nuevos": [70, 71]}, {"t": "cerrar", "nodo": 70}, {"t": "aplicar", "e": 89, "en": 71, "regla": "∨", "tipo": "β", "nuevos": [72, 73]}, {"t": "aplicar", "e": 3, "en": 72, "regla": "¬∧", "tipo": "β", "nuevos": [74, 75]}, {"t": "cerrar", "nodo": 74}, {"t": "aplicar", "e": 4, "en": 75, "regla": "↔", "tipo": "β", "nuevos": [76, 77]}, {"t": "cerrar", "nodo": 76}, {"t": "aplicar", "e": 97, "en": 77, "regla": "¬¬", "tipo": "α", "nuevos": [78]}, {"t": "aplicar", "e": 5, "en": 78, "regla": "→", "tipo": "β", "nuevos": [79, 80]}, {"t": "aplicar", "e": 6, "en": 79, "regla": "→", "tipo": "β", "nuevos": [81, 82]}, {"t": "aplicar", "e": 101, "en": 81, "regla": "¬∧", "tipo": "β", "nuevos": [83, 84]}, {"t": "aplicar", "e": 7, "en": 83, "regla": "∨", "tipo": "β", "nuevos": [85, 86]}, {"t": "aplicar", "e": 8, "en": 85, "regla": "→", "tipo": "β", "nuevos": [87, 88]}, {"t": "aplicar", "e": 9, "en": 87, "regla": "→", "tipo": "β", "nuevos": [89, 90]}, {"t": "abrir", "nodo": 89}, {"t": "cerrar", "nodo": 90}, {"t": "cerrar", "nodo": 88}, {"t": "cerrar", "nodo": 86}, {"t": "cerrar", "nodo": 84}, {"t": "cerrar", "nodo": 82}, {"t": "cerrar", "nodo": 80}, {"t": "aplicar", "e": 3, "en": 73, "regla": "¬∧", "tipo": "β", "nuevos": [91, 92]}, {"t": "aplicar", "e": 4, "en": 91, "regla": "↔", "tipo": "β", "nuevos": [93, 94]}, {"t": "cerrar", "nodo": 93}, {"t": "aplicar", "e": 116, "en": 94, "regla": "¬¬", "tipo": "α", "nuevos": [95]}, {"t": "aplicar", "e": 5, "en": 95, "regla": "→", "tipo": "β", "nuevos": [96, 97]}, {"t": "cerrar", "nodo": 96}, {"t": "cerrar", "nodo": 97}, {"t": "cerrar", "nodo": 92}], "panel": [{"num": 1, "origen": "R1", "f": "p → q", "texto": "Si es de día entonces voy a trabajar"}, {"num": 2, "origen": "R2", "f": "q → (r ∨ s)", "texto": "Si voy a trabajar entonces tomo el autobús o manejo"}, {"num": 3, "origen": "R3", "f": "¬(r ∧ s)", "texto": "No es cierto que tomo el autobús y manejo"}, {"num": 4, "origen": "R4", "f": "t ↔ ¬q", "texto": "Me quedo en casa sí y solo si no voy a trabajar"}, {"num": 5, "origen": "R5", "f": "s → u", "texto": "Si manejo entonces el auto tiene gasolina"}, {"num": 6, "origen": "R6", "f": "(v ∧ r) → w", "texto": "Si llueve y tomo el autobús entonces llego tarde"}, {"num": 7, "origen": "R7", "f": "p ∨ v", "texto": "Es de día o llueve"}, {"num": 8, "origen": "R8", "f": "v → w", "texto": "Si llueve entonces llego tarde"}, {"num": 9, "origen": "R9", "f": "t → v", "texto": "Si me quedo en casa entonces llueve"}, {"num": 10, "origen": "H1", "f": "¬u", "texto": ""}, {"num": 11, "origen": "H2", "f": "¬w", "texto": ""}], "atomos": [["p", "es de día"], ["q", "voy a trabajar"], ["r", "tomo el autobús"], ["s", "manejo"], ["t", "me quedo en casa"], ["u", "el auto tiene gasolina"], ["v", "llueve"], ["w", "llego tarde"]], "veredicto": "Base CONSISTENTE: 1 rama(s) abierta(s)", "consistente": true, "ramas": ["p = V, q = V, r = V, s = F, t = F, u = F, v = F, w = F"], "recortado": false, "resumen": "97 nodos · 1 ramas abiertas · 45 cerradas · hay ramas abiertas → la base es CONSISTENTE"};
+const $ = id => document.getElementById(id);
+const NS = "http://www.w3.org/2000/svg";
+const LH = 20, PAD = 9, HGAP = 26, VGAP = 34;
+const ESQUEMAS = [
+ ["∧","α","A ∧ B ⟹ A, B"],["¬∨","α","¬(A ∨ B) ⟹ ¬A, ¬B"],["¬→","α","¬(A → B) ⟹ A, ¬B"],["¬¬","α","¬¬A ⟹ A"],
+ ["∨","β","A ∨ B ⟹ A | B"],["→","β","A → B ⟹ ¬A | B"],["↔","β","A ↔ B ⟹ A, B | ¬A, ¬B"],
+ ["¬∧","β","¬(A ∧ B) ⟹ ¬A | ¬B"],["¬↔","β","¬(A ↔ B) ⟹ A, ¬B | ¬A, B"]];
+
+$("titulo").textContent = D.titulo;
+document.title = D.titulo;
+if (D.recortado) $("aviso").textContent = "Árbol grande: la animación muestra solo una parte.";
+
+// ---------- índices ----------
+const N = new Map(); D.nodos.forEach(n => { n.hijos = []; N.set(n.id, n); });
+D.nodos.forEach(n => { if (n.padre != null && N.has(n.padre)) N.get(n.padre).hijos.push(n); });
+D.nodos.forEach(n => n.hijos.sort((a, b) => a.id - b.id));
+const ENT = new Map(); D.nodos.forEach(n => n.entradas.forEach((e, i) => ENT.set(e.num, {e, nodo: n, i})));
+const raiz = N.get(D.pasos.length ? D.pasos[0].nodo : D.nodos[0].id) || D.nodos[0];
+D.panel.forEach(p => { if (!ENT.has(p.num)) ENT.set(p.num, {e: {num: p.num, f: p.f, origen: p.origen, raiz: true}, nodo: raiz, i: -1}); });
+
+function el(tag, attrs, padre) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (padre) padre.appendChild(e); return e; }
+let COMPACTO = true, minX = 0, maxX = 0, maxY = 0;
+function construirDibujo() {
+// ---------- medir texto ----------
+const ctx = document.createElement("canvas").getContext("2d");
+const fuente = getComputedStyle(document.body).getPropertyValue("--mono");
+ctx.font = "14px " + fuente;
+const ancho = t => ctx.measureText(t).width;
+ctx.font = "bold 14px system-ui,sans-serif"; const anchoEst = t => ctx.measureText(t).width;
+ctx.font = "14px " + fuente;
+
+function textoEntrada(e) {
+  if (COMPACTO) return e.raiz ? `${e.origen}: ${e.f}` : e.f;
+  return e.txt;
+}
+D.nodos.forEach(n => {
+  let w = COMPACTO ? 40 : 120;
+  n.entradas.forEach(e => w = Math.max(w, ancho(textoEntrada(e) + "  ✓")));
+  n.est_vis = COMPACTO ? n.estado_corto : n.estado_txt;
+  if (n.est_vis) { ctx.font = "bold 14px system-ui,sans-serif"; w = Math.max(w, anchoEst(n.est_vis)); ctx.font = "14px " + fuente; }
+  n.w = Math.ceil(w) + PAD * 2;
+  n.lineas = n.entradas.length + (n.ocultas ? 1 : 0);
+  n.h = (n.lineas + (n.est_vis ? 1 : 0)) * LH + PAD * 2;
+});
+
+// ---------- diseño de árbol (de arriba hacia abajo) ----------
+function anchoSub(n) {   // iterativo para árboles profundos
+  const orden = []; const pila = [n];
+  while (pila.length) { const x = pila.pop(); orden.push(x); x.hijos.forEach(h => pila.push(h)); }
+  for (let i = orden.length - 1; i >= 0; i--) {
+    const x = orden[i];
+    const s = x.hijos.reduce((a, h) => a + h.sw, 0) + Math.max(0, x.hijos.length - 1) * HGAP;
+    x.sw = Math.max(x.w, s);
+  }
+}
+anchoSub(raiz);
+D.nodos.forEach(n => { delete n.x; delete n.y; });
+(function colocar() {
+  raiz.x = 0; raiz.y = 0;
+  const pila = [raiz];
+  while (pila.length) {
+    const n = pila.pop();
+    const total = n.hijos.reduce((a, h) => a + h.sw, 0) + Math.max(0, n.hijos.length - 1) * HGAP;
+    let cx = n.x - total / 2;
+    n.hijos.forEach(h => { h.x = cx + h.sw / 2; h.y = n.y + n.h + VGAP; cx += h.sw + HGAP; pila.push(h); });
+  }
+})();
+minX = Infinity; maxX = -Infinity; maxY = 0;
+D.nodos.forEach(n => { if (n.x === undefined) return; minX = Math.min(minX, n.x - n.w / 2); maxX = Math.max(maxX, n.x + n.w / 2); maxY = Math.max(maxY, n.y + n.h); });
+
+// ---------- dibujar (una sola vez) ----------
+$("cajas").innerHTML = ""; $("aristas").innerHTML = "";
+D.nodos.forEach(n => {
+  n.g = null; n.arista = null; n.est = null;
+  if (n.x === undefined) return;
+  const g = el("g", {class: "nodo oculto", transform: `translate(${n.x - n.w / 2},${n.y})`}, $("cajas"));
+  n.g = g;
+  el("rect", {class: "caja", width: n.w, height: n.h, rx: 7}, g);
+  n.hl = el("rect", {class: "hl", x: 3, width: n.w - 6, height: LH, rx: 4, visibility: "hidden"}, g);
+  n.marcas = [];
+  n.entradas.forEach((e, i) => {
+    const y = PAD + i * LH + 15;
+    const t = el("text", {x: PAD, y}, g);
+    if (COMPACTO) {
+      if (e.raiz) { const b = el("tspan", {class: "raizlbl"}, t); b.textContent = e.origen + ": "; }
+      const c = el("tspan", {}, t); c.textContent = e.f;
+    } else if (e.raiz) {
+      const a = el("tspan", {class: "org"}, t); a.textContent = `[${e.num}] `;
+      const b = el("tspan", {class: "raizlbl"}, t); b.textContent = e.origen + ": ";
+      const c = el("tspan", {}, t); c.textContent = e.f;
+    } else {
+      const a = el("tspan", {class: "org"}, t); a.textContent = `[${e.num}] `;
+      const c = el("tspan", {}, t); c.textContent = e.f;
+      const o = el("tspan", {class: "org", dx: 8}, t); o.textContent = `(${e.origen})`;
+    }
+    const m = el("tspan", {class: "marca", dx: 6}, t); n.marcas.push(m);
+  });
+  if (n.ocultas) {
+    const t = el("text", {class: "org", x: PAD, y: PAD + n.entradas.length * LH + 15}, g);
+    t.textContent = `… y ${n.ocultas} fórmulas más (ver panel)`;
+  }
+  if (n.est_vis) {
+    n.est = el("text", {class: "est", x: PAD, y: PAD + n.lineas * LH + 15, visibility: "hidden"}, g);
+    n.est.textContent = n.est_vis;
+  }
+  if (n.padre != null && N.has(n.padre)) {
+    const p = N.get(n.padre), y1 = p.y + p.h, y2 = n.y, my = (y1 + y2) / 2;
+    n.arista = el("path", {class: "arista oculto", d: `M${p.x},${y1} C${p.x},${my} ${n.x},${my} ${n.x},${y2}`}, $("aristas"));
+  }
+});
+
+}
+construirDibujo();
+
+// ---------- paneles ----------
+ESQUEMAS.forEach(([r, t, s]) => { const d = document.createElement("div"); d.className = "rx"; d.dataset.r = r; d.innerHTML = `<b>${t}</b>`; d.append(s); $("rexp").appendChild(d); });
+D.panel.forEach(p => {
+  const d = document.createElement("div"); d.className = "regla"; d.dataset.num = p.num;
+  d.innerHTML = `<span class="o"></span><span><span class="f"></span><span class="t"></span></span><span class="m"></span>`;
+  d.querySelector(".o").textContent = p.origen; d.querySelector(".f").textContent = p.f;
+  d.querySelector(".t").textContent = p.texto; $("panel").appendChild(d); p.div = d;
+});
+D.atomos.forEach(([l, s]) => { const tr = document.createElement("tr"); tr.innerHTML = "<td></td><td></td>"; tr.cells[0].textContent = l; tr.cells[1].textContent = s; $("atomos").appendChild(tr); });
+{ const f = $("final"); const p = document.createElement("p"); p.style.fontWeight = 600;
+  p.style.color = D.consistente === false ? "var(--bad)" : D.consistente ? "var(--ok)" : "var(--muted)";
+  p.textContent = D.veredicto; f.appendChild(p);
+  D.ramas.forEach((r, i) => { const d = document.createElement("div"); d.style.fontFamily = "var(--mono)"; d.style.fontSize = ".85rem"; d.textContent = `Rama ${i + 1}: ${r}`; f.appendChild(d); }); }
+
+// ---------- estado en el paso k ----------
+const TOTAL = D.pasos.length;            // pasos 0..TOTAL-1, más el cuadro final (TOTAL)
+$("progreso").max = TOTAL;
+let k = 0;
+
+function estado(hasta) {
+  const vis = new Set(), aplic = new Set(), sat = new Set(), cerr = new Set(), abie = new Set();
+  for (let i = 0; i <= Math.min(hasta, TOTAL - 1); i++) {
+    const p = D.pasos[i];
+    if (p.t === "inicio") vis.add(p.nodo);
+    else if (p.t === "aplicar") { aplic.add(p.e); p.nuevos.forEach(x => vis.add(x)); }
+    else if (p.t === "satisfecha") sat.add(p.e);
+    else if (p.t === "cerrar") cerr.add(p.nodo);
+    else if (p.t === "abrir") abie.add(p.nodo);
+    else if (p.t === "agregar") p.nodos.forEach(x => { vis.add(x); const n = N.get(x); if (n) abie.delete(n.padre); });
+  }
+  return {vis, aplic, sat, cerr, abie};
+}
+
+function describir(p) {
+  if (!p) {
+    return D.veredicto + (D.consistente === false ? ". No queda ninguna rama abierta."
+      : D.ramas.length ? ". Condiciones: " + D.ramas.slice(0, 3).join("  ·  ") + (D.ramas.length > 3 ? " …" : "") : "");
+  }
+  const E = num => ENT.get(num);
+  if (p.t === "inicio") return "Se supone que todas las reglas y hechos son VERDADEROS: se escriben en la raíz.";
+  if (p.t === "aplicar") {
+    const e = E(p.e).e;
+    const nuevos = p.nuevos.map(id => N.get(id).entradas.map(x => x.f).join(", "));
+    return p.tipo === "β"
+      ? `Se aplica [${e.num}] ${e.f} con la regla ${p.regla} (β): la rama se divide en  ${nuevos.join("  |  ")}`
+      : `Se aplica [${e.num}] ${e.f} con la regla ${p.regla} (α): se agrega ${nuevos[0]} en la misma rama`;
+  }
+  if (p.t === "satisfecha") { const e = E(p.e).e; return `[${e.num}] ${e.f} ya se cumple en esta rama (⊨): no hace falta expandirla.`; }
+  if (p.t === "cerrar") return "La rama se cierra: " + (N.get(p.nodo).estado_txt.replace("✕ CERRADA ", "") || "contradicción") + " ✕";
+  if (p.t === "abrir") return "Ya solo quedan letras: la rama queda ABIERTA → " + N.get(p.nodo).estado_txt.replace("○ ABIERTA → ", "");
+  if (p.t === "agregar") return `Se agrega ${p.origenes.join(", ")} debajo de cada rama abierta (${p.nodos.length}) y se sigue cerrando el árbol.`;
+  return "";
+}
+
+function pintar() {
+  const S = estado(k);
+  const p = k < TOTAL ? D.pasos[k] : null;
+  const fant = $("fantasma").checked;
+  const nuevos = new Set(p && p.t === "aplicar" ? p.nuevos : p && p.t === "agregar" ? p.nodos : []);
+  const foco = p ? (p.t === "aplicar" || p.t === "satisfecha" ? p.en : p.nodo ?? null) : null;
+  const eAct = p && (p.t === "aplicar" || p.t === "satisfecha") ? p.e : null;
+
+  D.nodos.forEach(n => {
+    if (!n.g) return;
+    const v = S.vis.has(n.id);
+    n.g.setAttribute("class", "nodo " + (v ? "" : fant ? "fantasma" : "oculto")
+      + (S.cerr.has(n.id) ? " cerrado" : "") + (S.abie.has(n.id) ? " abierto" : "")
+      + (nuevos.has(n.id) ? " nuevo" : "") + (foco === n.id ? " foco" : ""));
+    if (n.arista) n.arista.setAttribute("class", "arista " + (v ? "" : fant ? "fantasma" : "oculto") + (nuevos.has(n.id) ? " nueva" : ""));
+    n.entradas.forEach((e, i) => n.marcas[i].textContent = S.aplic.has(e.num) ? "✓" : S.sat.has(e.num) ? "⊨" : "");
+    if (n.est) n.est.setAttribute("visibility", (S.cerr.has(n.id) || S.abie.has(n.id)) ? "visible" : "hidden");
+    n.hl.setAttribute("visibility", "hidden");
+  });
+  if (eAct != null) { const x = ENT.get(eAct); if (x && x.nodo.hl && x.i >= 0) { x.nodo.hl.setAttribute("y", PAD + x.i * LH); x.nodo.hl.setAttribute("visibility", "visible"); } }
+
+  // panel lateral
+  D.panel.forEach(q => {
+    const act = q.num === eAct;
+    q.div.classList.toggle("actual", act);
+    q.div.querySelector(".m").textContent = S.aplic.has(q.num) ? "✓" : S.sat.has(q.num) ? "⊨" : "";
+    if (act) { const a = q.div.parentElement.closest("aside"), r = q.div.getBoundingClientRect(), ra = a.getBoundingClientRect();
+      if (r.top < ra.top || r.bottom > ra.bottom) a.scrollTop += r.top - ra.top - ra.height / 2; }
+  });
+  document.querySelectorAll(".rx").forEach(d => d.classList.toggle("actual", !!(p && p.t === "aplicar" && d.dataset.r === p.regla)));
+  const ap = $("aplicando");
+  if (p && p.t === "aplicar") {
+    const e = ENT.get(p.e).e;
+    ap.innerHTML = `<div class="grande"></div><div class="muted"></div>`;
+    ap.firstChild.textContent = `[${e.num}] ${e.f}`;
+    ap.lastChild.textContent = `Regla ${p.regla} · ${p.tipo === "β" ? "β: ramifica" : "α: no ramifica"}` + (e.raiz ? ` · ${e.origen}` : ` · viene de ${e.origen}`);
+  } else ap.innerHTML = '<span style="color:var(--muted)">—</span>';
+
+  // texto del paso
+  const cap = $("caption");
+  cap.className = p ? "" : (D.consistente === false ? "fin-bad" : "fin-ok");
+  cap.innerHTML = `<span class="paso"></span><span></span>`;
+  cap.firstChild.textContent = p ? `Paso ${k + 1}/${TOTAL}` : "Final";
+  cap.lastChild.textContent = describir(p);
+  $("progreso").value = k;
+
+  if ($("seguir").checked) {
+    // encuadrar juntos: el nodo donde se aplica + las ramas nuevas
+    const grupo = [...nuevos].map(id => N.get(id));
+    if (foco != null) grupo.push(N.get(foco));
+    if (p && p.t === "aplicar" && ENT.get(p.e)) grupo.push(ENT.get(p.e).nodo);   // la fórmula resaltada
+    const g2 = grupo.filter(n => n && n.g);
+    // si no cabe a un tamaño legible, priorizar: ramas nuevas + nodo actual → solo ramas nuevas
+    const nuevosN = [...nuevos].map(id => N.get(id)).filter(n => n && n.g);
+    const fN = foco != null && N.get(foco) && N.get(foco).g ? [N.get(foco)] : [];
+    const opciones = [g2, [...nuevosN, ...fN], [...nuevosN.slice(0, 1), ...fN], nuevosN.slice(0, 1).length ? nuevosN.slice(0, 1) : fN];
+    const elegido = opciones.find(l => l.length && escalaPara(l) >= .45) || opciones[3];
+    if (p && elegido.length) encuadrar(elegido);
+    else if (!p) ajustar(true);
+  }
+}
+
+// ---------- cámara: zoom y arrastre ----------
+const cam = {x: 0, y: 0, s: 1}, meta = {x: 0, y: 0, s: 1};
+function aplicarCam() { $("mundo").setAttribute("transform", `translate(${cam.x},${cam.y}) scale(${cam.s})`); }
+function animarCam() {
+  cam.x += (meta.x - cam.x) * .2; cam.y += (meta.y - cam.y) * .2; cam.s += (meta.s - cam.s) * .2;
+  aplicarCam(); if (Math.abs(meta.x - cam.x) + Math.abs(meta.y - cam.y) + Math.abs(meta.s - cam.s) * 100 > .5) requestAnimationFrame(animarCam);
+}
+function irA(x, y, s) { meta.x = x; meta.y = y; meta.s = s; requestAnimationFrame(animarCam); }
+function tam() { const r = $("lienzo").getBoundingClientRect(); return [r.width, r.height]; }
+function ajustar(suave) {
+  const [W, H] = tam(), w = maxX - minX + 40, h = maxY + 40;
+  const s = Math.min(W / w, H / h, 1.2);
+  const x = (W - (maxX + minX) * s) / 2, y = 20 * s + Math.max(0, (H - h * s) / 2);
+  if (suave) irA(x, y, s); else { Object.assign(cam, {x, y, s}); Object.assign(meta, {x, y, s}); aplicarCam(); }
+}
+function caja(lista) {
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  lista.forEach(n => { x0 = Math.min(x0, n.x - n.w / 2); x1 = Math.max(x1, n.x + n.w / 2); y0 = Math.min(y0, n.y); y1 = Math.max(y1, n.y + n.h); });
+  return [x0, x1, y0, y1];
+}
+function escalaPara(lista) {
+  const [W, H] = tam(), [x0, x1, y0, y1] = caja(lista);
+  return Math.min(1, (W - 50) / (x1 - x0), (H - 50) / (y1 - y0));
+}
+function encuadrar(lista) {
+  const [W, H] = tam(), M = 50;
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  lista.forEach(n => { x0 = Math.min(x0, n.x - n.w / 2); x1 = Math.max(x1, n.x + n.w / 2); y0 = Math.min(y0, n.y); y1 = Math.max(y1, n.y + n.h); });
+  // la fórmula aplicada puede estar en un nodo lejano (arriba): limitar la altura del encuadre
+  if (y1 - y0 > H * 2.5) y0 = y1 - H * 2.5;
+  const dentro = x0 * meta.s + meta.x > M / 2 && x1 * meta.s + meta.x < W - M / 2 &&
+                 y0 * meta.s + meta.y > M / 2 && y1 * meta.s + meta.y < H - M / 2;
+  if (dentro && meta.s >= .55) return;
+  const s = Math.max(.3, Math.min(1, (W - M) / (x1 - x0), (H - M) / (y1 - y0)));
+  irA(W / 2 - (x0 + x1) / 2 * s, H / 2 - (y0 + y1) / 2 * s, s);
+}
+function centrar(n) {
+  const [W, H] = tam(); const s = Math.max(meta.s, Math.min(1, W / 900));
+  const visible = (n.x * meta.s + meta.x > 40 && n.x * meta.s + meta.x < W - 40 && (n.y + n.h) * meta.s + meta.y < H - 30 && n.y * meta.s + meta.y > 10);
+  if (visible && s === meta.s) return;
+  irA(W / 2 - n.x * s, H * .4 - (n.y + n.h / 2) * s, s);
+}
+function zoom(f, cx, cy) {
+  const [W, H] = tam(); cx ??= W / 2; cy ??= H / 2;
+  const s = Math.min(4, Math.max(.05, meta.s * f));
+  irA(cx - (cx - meta.x) * s / meta.s, cy - (cy - meta.y) * s / meta.s, s);
+}
+$("lienzo").addEventListener("wheel", ev => { ev.preventDefault(); const r = $("lienzo").getBoundingClientRect(); zoom(ev.deltaY < 0 ? 1.15 : 1 / 1.15, ev.clientX - r.left, ev.clientY - r.top); $("seguir").checked = false; }, {passive: false});
+let arr = null;
+$("lienzo").addEventListener("pointerdown", ev => { arr = {x: ev.clientX, y: ev.clientY, cx: meta.x, cy: meta.y}; $("lienzo").classList.add("arrastrando"); $("lienzo").setPointerCapture(ev.pointerId); });
+$("lienzo").addEventListener("pointermove", ev => { if (!arr) return; meta.x = cam.x = arr.cx + ev.clientX - arr.x; meta.y = cam.y = arr.cy + ev.clientY - arr.y; aplicarCam(); if (Math.abs(ev.clientX - arr.x) > 4) $("seguir").checked = false; });
+$("lienzo").addEventListener("pointerup", () => { arr = null; $("lienzo").classList.remove("arrastrando"); });
+
+// ---------- reproducción en bucle ----------
+let jugando = false, timer = null;
+const espera = () => 2600 / Number($("vel").value);
+function ir(n) { k = Math.max(0, Math.min(TOTAL, n)); pintar(); }
+function tic() {
+  if (!jugando) return;
+  if (k >= TOTAL) {
+    if (!$("bucle").checked) { pausa(); return; }
+    timer = setTimeout(() => { ir(0); timer = setTimeout(tic, espera()); }, 3000);   // pausa en el final y reinicia
+    return;
+  }
+  ir(k + 1);
+  timer = setTimeout(tic, k >= TOTAL ? 0 : espera());
+}
+function play() { jugando = true; $("bPlay").textContent = "⏸"; clearTimeout(timer); if (k >= TOTAL) ir(0); timer = setTimeout(tic, espera()); }
+function pausa() { jugando = false; $("bPlay").textContent = "▶"; clearTimeout(timer); }
+$("bPlay").onclick = () => jugando ? pausa() : play();
+$("bInicio").onclick = () => { pausa(); ir(0); };
+$("bFin").onclick = () => { pausa(); ir(TOTAL); ajustar(true); };
+$("bAtras").onclick = () => { pausa(); ir(k - 1); };
+$("bAdelante").onclick = () => { pausa(); ir(k + 1); };
+$("progreso").oninput = e => { pausa(); ir(Number(e.target.value)); };
+$("fantasma").onchange = pintar;
+$("compacto").onchange = e => { COMPACTO = e.target.checked; construirDibujo(); pintar(); ajustar(true); };
+$("bMas").onclick = () => { $("seguir").checked = false; zoom(1.25); };
+$("bMenos").onclick = () => { $("seguir").checked = false; zoom(1 / 1.25); };
+$("bAjustar").onclick = () => { $("seguir").checked = false; ajustar(true); };
+document.addEventListener("keydown", ev => {
+  if (ev.target.tagName === "INPUT" && ev.target.type === "range") return;
+  if (ev.key === " ") { ev.preventDefault(); jugando ? pausa() : play(); }
+  else if (ev.key === "ArrowRight") { pausa(); ir(k + 1); }
+  else if (ev.key === "ArrowLeft") { pausa(); ir(k - 1); }
+  else if (ev.key.toLowerCase() === "f") ajustar(true);
+});
+window.addEventListener("resize", () => ajustar(false));
+
+ajustar(false);
+ir(0);
+play();
+</script></body></html>

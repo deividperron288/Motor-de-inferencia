@@ -165,6 +165,9 @@ class Tableau:
         self.n_entradas = 0
         self.n_cerradas = 0
         self.truncado = False
+        # Bitácora de pasos en el orden en que ocurren (para la animación):
+        #   inicio · aplicar · satisfecha · cerrar · abrir · agregar
+        self.pasos: List[dict] = []
 
     # ---------------- construcción ----------------
     def _entrada(self, f: Formula, origen: str) -> Entrada:
@@ -185,6 +188,7 @@ class Tableau:
             entradas.append(self._entrada(a if valor else No(a), f"H{k}"))
         entradas += [self._entrada(f, o) for f, o in self.extra]
         self.raiz = self._nodo(entradas, None)
+        self.pasos.append({"t": "inicio", "nodo": self.raiz.id})
         self._ejecutar([(self.raiz, {}, None, None)])
         return self
 
@@ -197,6 +201,8 @@ class Tableau:
             hoja.estado = "interno"
             hijo = self._nodo([self._entrada(f, o) for f, o in nuevas], hoja)
             tareas.append((hijo, dict(hoja.literales), None, None))
+        self.pasos.append({"t": "agregar", "nodos": [t[0].id for t in tareas],
+                           "origenes": [o for _, o in nuevas]})
         self._ejecutar(tareas[::-1])
         return self
 
@@ -215,6 +221,7 @@ class Tableau:
         nodo.cierre = atomo
         nodo.nota = nota
         self.n_cerradas += 1
+        self.pasos.append({"t": "cerrar", "nodo": nodo.id})
 
     def _rama(self, nodo, lits, alfas, betas, tareas):
         """Desarrolla una rama hasta que se cierra, queda abierta o ramifica."""
@@ -247,12 +254,15 @@ class Tableau:
                     nodo.estado = "abierto"
                     nodo.literales = lits
                     self.abiertas.append(nodo)
+                    self.pasos.append({"t": "abrir", "nodo": nodo.id})
                     return
 
                 if self.simplificar:
                     v = e.formula.evaluar_parcial(lits)
                     if v is True:                             # ya se cumple: no ramificar
                         e.satisfecha = True
+                        if len(self.pasos) < 5_000:            # en bases grandes no se anima
+                            self.pasos.append({"t": "satisfecha", "e": e.num, "en": nodo.id})
                         continue
                     if v is False:
                         self._cerrar(nodo, None, f"[{e.num}] es falsa en esta rama")
@@ -265,13 +275,18 @@ class Tableau:
             origen = f"{nombre_regla} de [{e.num}]"
             if tipo == "α":
                 nodo.estado = "interno"
-                nodo = self._nodo([self._entrada(f, origen) for f in ramas[0]], nodo)
+                hijo = self._nodo([self._entrada(f, origen) for f in ramas[0]], nodo)
+                self.pasos.append({"t": "aplicar", "e": e.num, "en": nodo.id,
+                                   "regla": nombre_regla, "tipo": tipo, "nuevos": [hijo.id]})
+                nodo = hijo
                 continue                                      # misma rama, sigue
             nodo.estado = "interno"
             if self.guia:                                     # primero la rama compatible
                 ramas = sorted(ramas, key=lambda r: any(
                     f.evaluar_parcial(self.guia) is False for f in r))
             hijos = [self._nodo([self._entrada(f, origen) for f in r], nodo) for r in ramas]
+            self.pasos.append({"t": "aplicar", "e": e.num, "en": nodo.id, "regla": nombre_regla,
+                               "tipo": tipo, "nuevos": [h.id for h in hijos]})
             for h in reversed(hijos):
                 tareas.append((h, dict(lits), alfas, betas))
             return

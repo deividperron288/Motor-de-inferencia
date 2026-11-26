@@ -24,6 +24,7 @@ USO
     python motor.py                  consola interactiva
     python motor.py reglas.txt       carga un archivo y abre la consola
     python motor.py reglas.txt --solo-reporte
+    python motor.py reglas.txt --animar     abre la animación paso a paso
 """
 
 from __future__ import annotations
@@ -305,7 +306,8 @@ Comandos:
     :arbol           árbol semántico actual
     :ramas           ramas abiertas (asignaciones)
     :reporte         todo lo anterior
-    :html            abre el árbol en el navegador
+    :html            abre el árbol completo en el navegador
+    :animar          animación paso a paso del árbol (en bucle)
     :cargar <archivo>   carga reglas desde un .txt
     :reiniciar       vacía la base
     :ayuda   :salir
@@ -318,6 +320,18 @@ def _abrir_html(motor: MotorInferencia, arbol: Optional[Tableau] = None,
     ruta = os.path.abspath("arbol_semantico.html")
     guardar_html(motor, arbol or motor.arbol, ruta, titulo, detalle)
     print(f"Vista guardada en {ruta}")
+    try:
+        webbrowser.open("file://" + ruta)
+    except Exception:
+        pass
+
+
+def _abrir_animacion(motor: MotorInferencia, arbol: Optional[Tableau] = None,
+                     titulo: str = "Árbol semántico", detalle: str = ""):
+    from animacion import guardar_animacion
+    ruta = os.path.abspath("arbol_animado.html")
+    guardar_animacion(motor, arbol or motor.arbol, ruta, titulo, detalle)
+    print(f"Animación guardada en {ruta}")
     try:
         webbrowser.open("file://" + ruta)
     except Exception:
@@ -356,7 +370,8 @@ def consola(motor: MotorInferencia):
             print(motor.reporte())
         elif cmd == ":html":
             _abrir_html(motor, ultimo_arbol, ultimo_titulo, ultimo_detalle)
-            ultimo_arbol, ultimo_titulo, ultimo_detalle = None, "Árbol semántico", ""
+        elif cmd == ":animar":
+            _abrir_animacion(motor, ultimo_arbol, ultimo_titulo, ultimo_detalle)
         elif cmd == ":cargar":
             try:
                 r = motor.cargar_archivo(arg.strip().strip('"'))
@@ -392,9 +407,12 @@ def consola(motor: MotorInferencia):
                 if r.tipo == "consistente":
                     print(motor.ramas_texto())
             print(r.mensaje)
+            # :html y :animar muestran el último árbol relevante
             if r.tipo == "inconsistente":
                 ultimo_arbol, ultimo_titulo = r.arbol, "Base inconsistente"
                 ultimo_detalle = r.mensaje
+            elif r.tipo != "sin_cambios":
+                ultimo_arbol, ultimo_titulo, ultimo_detalle = None, "Árbol semántico", ""
 
 
 def main():
@@ -411,6 +429,8 @@ def main():
         print("\n" + r.mensaje)
         if "--html" in sys.argv:
             _abrir_html(motor)
+        if "--animar" in sys.argv:
+            _abrir_animacion(motor)
         if "--solo-reporte" in sys.argv:
             return
     consola(motor)
