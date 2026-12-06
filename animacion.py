@@ -26,7 +26,7 @@ MAX_LINEAS_RAIZ = 40          # la raíz muestra estas fórmulas; el resto, en e
 
 
 def _es_raiz(origen: str) -> bool:
-    return origen.startswith(("R", "H", "C", "¬C"))
+    return origen.startswith(("R", "H", "C", "¬C", "U"))
 
 
 def datos_animacion(motor, arbol: Tableau, titulo: str, detalle: str = "",
@@ -82,7 +82,7 @@ def datos_animacion(motor, arbol: Tableau, titulo: str, detalle: str = "",
     # Lo que va en el panel lateral: reglas, hechos y consulta (entradas de la raíz)
     reglas_txt = {f"R{r.id}": r.texto for r in motor.bc.reglas}
     panel = [{"num": e.num, "origen": e.origen, "f": a_texto(e.formula, nombrar),
-              "texto": reglas_txt.get(e.origen, "")} for e in arbol.raiz.entradas]
+              "texto": reglas_txt.get(e.origen, "respuesta tuya" if e.origen.startswith("U") else "")} for e in arbol.raiz.entradas]
 
     c = arbol.consistente()
     veredicto = {True: f"Base CONSISTENTE: {len(arbol.abiertas)} rama(s) abierta(s)",

@@ -12,10 +12,6 @@ Si llueve y tomo el autobús entonces llego tarde.
 
 Es de día o llueve.
 
-No es cierto que el auto tiene gasolina.
-
 Si llueve entonces llego tarde.
 
 Si me quedo en casa entonces llueve.
-
-No es cierto que llego tarde.

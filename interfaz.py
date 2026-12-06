@@ -18,7 +18,11 @@ import threading
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from logica import No
+
 TITULO_BASE = "Árbol semántico"
+AVISO_BASE_CAMBIA = ("(Tus respuestas del encadenamiento se borraron porque la base va a "
+                     "cambiar.)")
 
 VISTAS = {
     "html": "arbol_semantico.html",
@@ -35,12 +39,15 @@ AYUDA = """CÓMO USAR LA INTERFAZ
 2. Para saber si algo se deduce, escríbelo en «Consulta» y pulsa «Consultar»:
        voy a trabajar
 
+3. «Hacia adelante» parte de los hechos y deduce todo lo que se pueda,
+   mostrando el orden en que se dispara cada regla. Si falta información,
+   pregunta (Sí / No) y sigue deduciendo con tus respuestas.
+   Tus respuestas (U1, U2…) también se aplican al árbol, a la animación y a
+   las consultas, hasta que las borres o cambies la base.
+
 BOTONES
-    Átomos          tabla de átomos (letra y significado)
-    Reglas          reglas y hechos con su fórmula
-    Árbol           árbol semántico actual
-    Ramas           ramas abiertas (asignaciones)
-    Reporte         todo lo anterior
+    Átomos y reglas tabla de átomos y reglas con su fórmula
+    Hacia adelante  encadenamiento hacia adelante (con preguntas)
     Árbol visual    árbol completo en vista HTML
     Animación       animación paso a paso del árbol
     Cargar .txt     carga reglas desde un archivo
@@ -57,20 +64,63 @@ class Sesion:
         self.motor = motor
         self.candado = threading.Lock()       # una operación del motor a la vez
         self.inicio = AYUDA
+        self.respuestas = {}                  # respuestas Sí/No del usuario {átomo: bool}
+        motor.respuestas_activas = []         # [(U1, átomo, valor)] — lo lee visual.py
+        # Las respuestas entran como fórmulas extra (U1, U2…) en TODO árbol que
+        # construya el motor: árbol, animación y consultas.
+        self._nuevo_arbol_motor = motor._nuevo_arbol
+        motor._nuevo_arbol = self._arbol_con_respuestas
         self._limpiar_ultimo()
 
     def _limpiar_ultimo(self):
         self.ultimo_arbol = None
         self.ultimo_titulo = TITULO_BASE
-        self.ultimo_detalle = ""
+        t = self._texto_respuestas()
+        self.ultimo_detalle = f"Con tus respuestas: {t}" if t else ""
+
+    # ---------------- respuestas del usuario ----------------
+    def _efectivas(self):
+        """Respuestas que de verdad añaden información (no repiten un hecho)."""
+        bc = self.motor.bc
+        return [(n, v) for n, v in self.respuestas.items()
+                if n in bc.atomos and n not in bc.hechos]
+
+    def _arbol_con_respuestas(self, extra=()):
+        bc = self.motor.bc
+        u = [(bc.atomos[n] if v else No(bc.atomos[n]), f"U{k}")
+             for k, (n, v) in enumerate(self._efectivas(), start=1)]
+        return self._nuevo_arbol_motor(u + list(extra))
+
+    def _texto_respuestas(self) -> str:
+        return ", ".join(f"{self.motor.nombrar(n)} = {'V' if v else 'F'}"
+                         for _, n, v in self.motor.respuestas_activas)
+
+    def _actualizar_respuestas(self):
+        """Reconstruye el árbol del motor con las respuestas actuales."""
+        self.motor.respuestas_activas = [(f"U{k}", n, v) for k, (n, v)
+                                         in enumerate(self._efectivas(), start=1)]
+        self.motor.arbol = self.motor._nuevo_arbol()
+        self._limpiar_ultimo()
+
+    def _olvidar_respuestas(self, reconstruir: bool = True) -> bool:
+        if not self.respuestas:
+            return False
+        self.respuestas = {}
+        if reconstruir:
+            self._actualizar_respuestas()
+        else:
+            self.motor.respuestas_activas = []
+        return True
 
     # ---------------- conocimiento ----------------
     def agregar(self, texto: str) -> str:
         texto = texto.strip()
         if not texto:
             return "Escribe al menos una regla o un hecho."
-        r = self.motor.agregar(texto)
         partes = []
+        if self._olvidar_respuestas():
+            partes.append(AVISO_BASE_CAMBIA)
+        r = self.motor.agregar(texto)
         if r.informe and (r.informe.errores or r.informe.duplicadas
                           or r.informe.tautologias or r.informe.conflictos):
             partes.append(str(r.informe))
@@ -90,8 +140,9 @@ class Sesion:
         return "\n".join(partes)
 
     def cargar(self, contenido: str) -> str:
+        aviso = [AVISO_BASE_CAMBIA] if self._olvidar_respuestas() else []
         r = self.motor.agregar(contenido.lstrip("\ufeff"), conservar_si_inconsistente=True)
-        return "\n".join([str(r.informe), self.motor.reporte(), "", r.mensaje])
+        return "\n".join(aviso + [str(r.informe), self.motor.reporte(), "", r.mensaje])
 
     def consultar(self, texto: str) -> str:
         texto = texto.strip()
@@ -106,14 +157,25 @@ class Sesion:
                      "indeterminado": "? INDETERMINADO"}[c.tipo]
         self.ultimo_arbol = c.arbol
         self.ultimo_titulo = f"Consulta: {texto}"
-        self.ultimo_detalle = c.mensaje
-        return "\n".join([f"Consulta C: {self.motor.formula_texto(c.formula)}",
-                          c.arbol.imprimir(120),
-                          f"{veredicto} — {c.mensaje}"])
+        activas = self._texto_respuestas()
+        self.ultimo_detalle = c.mensaje + (f" (Con tus respuestas: {activas})" if activas else "")
+        lineas = [f"Consulta C: {self.motor.formula_texto(c.formula)}"]
+        if activas:
+            lineas.append(f"Respuestas activas: {activas}")
+        return "\n".join(lineas + [c.arbol.imprimir(120), f"{veredicto} — {c.mensaje}"])
 
     # ---------------- reportes ----------------
     def atomos(self) -> str:
         return self.motor.tabla_atomos()
+
+    def base(self) -> str:
+        texto = f"{self.motor.tabla_atomos()}\n\n{self.motor.reglas_texto()}"
+        for et, n, v in self.motor.respuestas_activas:
+            letra = self.motor.nombrar(n)
+            desc = self.motor.bc.atomos[n].descripcion
+            texto += (f"\n{et}: {(letra if v else '¬' + letra):<28} "
+                      f"«{'' if v else 'no '}{desc}» (respuesta tuya)")
+        return texto
 
     def reglas(self) -> str:
         return self.motor.reglas_texto()
@@ -130,8 +192,41 @@ class Sesion:
         return self.motor.reporte()
 
     def reiniciar(self) -> str:
+        self._olvidar_respuestas(reconstruir=False)
         self.motor.reiniciar()
+        self._limpiar_ultimo()
         return "Base vacía."
+
+    # ---------------- encadenamiento hacia adelante ----------------
+    def adelante(self, texto: str = "") -> dict:
+        """texto: '' = (re)calcular · 'olvidar' = borrar respuestas ·
+        JSON {"nombre":…, "valor":true/false} = responder una pregunta."""
+        from Encadenamiento import reporte_adelante
+        bc = self.motor.bc
+        aviso = ""
+        if texto == "olvidar":
+            if self._olvidar_respuestas():
+                aviso = ("Se borraron tus respuestas: el árbol, la animación y las "
+                         "consultas vuelven a usar solo la base.\n\n")
+        elif texto:
+            d = json.loads(texto)
+            n, valor = d.get("nombre"), bool(d.get("valor"))
+            if n in bc.atomos and n not in bc.hechos and n not in self.respuestas:
+                previas = dict(self.respuestas)
+                self.respuestas[n] = valor
+                self._actualizar_respuestas()
+                if self.motor.arbol.consistente() is False:      # todas las ramas se cierran
+                    self.respuestas = previas
+                    self._actualizar_respuestas()
+                    aviso = (f"✕ Tu respuesta «{self.motor.nombrar(n)} = {'V' if valor else 'F'}» "
+                             "contradice las reglas, los hechos o tus respuestas anteriores. "
+                             "No se aplicó.\n\n")
+        salida, preguntas = reporte_adelante(self.motor, self.respuestas)
+        if self.respuestas:
+            salida += ("\n\nTus respuestas (U1, U2…) también se aplican al árbol, la animación y "
+                       "las consultas.\nSe borran con «Borrar mis respuestas» o al cambiar la base.")
+        return {"salida": aviso + salida, "preguntas": preguntas,
+                "respuestas": len(self.respuestas)}
 
     # ---------------- vistas visuales ----------------
     def vista(self, tipo: str):
@@ -148,12 +243,12 @@ class Sesion:
     def ejecutar(self, accion: str, texto: str) -> dict:
         con_texto = {"agregar": self.agregar, "consultar": self.consultar,
                      "cargar": self.cargar}
-        sin_texto = {"atomos": self.atomos, "reglas": self.reglas, "arbol": self.arbol,
-                     "ramas": self.ramas, "reporte": self.reporte,
-                     "reiniciar": self.reiniciar}
+        sin_texto = {"base": self.base, "reiniciar": self.reiniciar}
         with self.candado:
             if accion == "inicio":
                 return {"salida": self.inicio}
+            if accion == "adelante":
+                return self.adelante(texto)
             if accion == "ayuda":
                 return {"salida": AYUDA}
             if accion in con_texto:
@@ -188,6 +283,7 @@ PAGINA = r"""<!doctype html>
   header { padding:14px 20px; border-bottom:1px solid var(--borde); background:var(--panel); }
   h1 { margin:0; font-size:1.2rem; }
   main { display:grid; grid-template-columns:minmax(280px, 380px) 1fr; gap:16px; padding:16px; }
+  main > div { min-width:0; }
   @media (max-width:800px) { main { grid-template-columns:1fr; } }
   section { background:var(--panel); border:1px solid var(--borde); border-radius:10px;
             padding:14px; min-width:0; }
@@ -210,6 +306,9 @@ PAGINA = r"""<!doctype html>
   #marco { width:100%; height:75vh; border:1px solid var(--borde); border-radius:7px;
            background:#fff; margin-top:10px; }
   [hidden] { display:none !important; }
+  #zonaPreguntas { margin-top:12px; padding-top:12px; border-top:1px solid var(--borde); }
+  .pregunta { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:6px 0; }
+  .pregunta span { flex:1 1 240px; }
 </style>
 </head>
 <body>
@@ -231,13 +330,15 @@ PAGINA = r"""<!doctype html>
       <div class="fila"><button class="principal" data-accion="consultar">Consultar</button></div>
     </section>
     <section>
+      <label>Encadenamiento</label>
+      <div class="fila">
+        <button class="principal" data-accion="adelante">Hacia adelante</button>
+      </div>
+    </section>
+    <section>
       <label>Ver</label>
       <div class="fila">
-        <button data-accion="atomos">Átomos</button>
-        <button data-accion="reglas">Reglas</button>
-        <button data-accion="arbol">Árbol</button>
-        <button data-accion="ramas">Ramas</button>
-        <button data-accion="reporte">Reporte</button>
+        <button data-accion="base">Átomos y reglas</button>
         <button data-accion="html">Árbol visual</button>
         <button data-accion="animar">Animación</button>
       </div>
@@ -252,6 +353,11 @@ PAGINA = r"""<!doctype html>
     <section>
       <div id="titulo">Resultado</div>
       <pre id="salida"></pre>
+      <div id="zonaPreguntas" hidden>
+        <label id="textoPreguntas">Para seguir deduciendo necesito saber:</label>
+        <div id="listaPreguntas"></div>
+        <div class="fila"><button class="peligro" id="btnOlvidar" hidden>Borrar mis respuestas</button></div>
+      </div>
       <div id="zonaVista" hidden>
         <div class="fila"><a id="enlace" target="_blank" rel="noopener">Abrir en pestaña nueva</a></div>
         <iframe id="marco" title="Vista del árbol"></iframe>
@@ -263,7 +369,33 @@ PAGINA = r"""<!doctype html>
 const $ = id => document.getElementById(id);
 const botones = () => document.querySelectorAll("button");
 
-function mostrar(titulo, texto, vista) {
+const TIT_ADELANTE = "Encadenamiento hacia adelante";
+
+function mostrarPreguntas(preguntas, respuestas) {
+  const lista = $("listaPreguntas");
+  lista.replaceChildren();
+  for (const p of preguntas) {
+    const fila = document.createElement("div");
+    fila.className = "pregunta";
+    const t = document.createElement("span");
+    t.textContent = p.letra + " — " + p.texto;
+    fila.append(t);
+    for (const [etiqueta, valor] of [["Sí", true], ["No", false]]) {
+      const b = document.createElement("button");
+      b.textContent = etiqueta;
+      b.addEventListener("click", () =>
+        enviar("adelante", JSON.stringify({nombre: p.nombre, valor}), TIT_ADELANTE));
+      fila.append(b);
+    }
+    lista.append(fila);
+  }
+  $("textoPreguntas").hidden = preguntas.length === 0;
+  $("btnOlvidar").hidden = !respuestas;
+  $("zonaPreguntas").hidden = preguntas.length === 0 && !respuestas;
+}
+
+function mostrar(titulo, texto, vista, preguntas, respuestas) {
+  mostrarPreguntas(preguntas || [], respuestas || 0);
   $("titulo").textContent = titulo;
   $("salida").textContent = texto;
   $("salida").scrollTop = 0;
@@ -286,7 +418,7 @@ async function enviar(accion, texto, titulo) {
       body: JSON.stringify({accion, texto})
     });
     const d = await r.json();
-    mostrar(titulo, d.salida, d.vista);
+    mostrar(titulo, d.salida, d.vista, d.preguntas, d.respuestas);
     return !d.error;
   } catch (e) {
     mostrar("Error", "No hay conexión con el programa. Vuelve a ejecutarlo.\n" + e);
@@ -315,6 +447,8 @@ document.querySelectorAll("button[data-accion]").forEach(b => {
 $("consulta").addEventListener("keydown", e => {
   if (e.key === "Enter") document.querySelector('[data-accion="consultar"]').click();
 });
+
+$("btnOlvidar").addEventListener("click", () => enviar("adelante", "olvidar", TIT_ADELANTE));
 
 $("btnCargar").addEventListener("click", () => $("archivo").click());
 $("archivo").addEventListener("change", async () => {

@@ -109,7 +109,7 @@ class Entrada:
 
     def texto(self, nombrar) -> str:
         f = a_texto(self.formula, nombrar)
-        if self.origen.startswith(("R", "H", "C", "¬C")):
+        if self.origen.startswith(("R", "H", "C", "¬C", "U")):
             return f"[{self.num}] {self.origen}: {f}{self.marca()}"
         return f"[{self.num}] {f}{self.marca()}   ({self.origen})"
 

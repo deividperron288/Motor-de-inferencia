@@ -62,7 +62,7 @@ def _entrada_html(e, nombrar) -> str:
     from logica import a_texto
     f = _esc(a_texto(e.formula, nombrar))
     marca = '<span class="ap">✓</span>' if e.aplicada else ('<span class="ap">⊨</span>' if e.satisfecha else "")
-    if e.origen.startswith(("R", "H", "C", "¬C")):
+    if e.origen.startswith(("R", "H", "C", "¬C", "U")):
         return f'<div class="e raiz"><span class="n">[{e.num}]</span> <span class="o">{_esc(e.origen)}:</span>{f}{marca}</div>'
     return f'<div class="e"><span class="n">[{e.num}]</span> {f}{marca}<span class="o">{_esc(e.origen)}</span></div>'
 
@@ -114,6 +114,12 @@ def generar_html(motor, arbol: Optional[Tableau], titulo: str = "Árbol semánti
         l = motor.nombrar(n)
         filas_r += (f'<tr><td class="f"><b>H{k}</b></td><td class="f">{_esc(l if v else "¬" + l)}</td>'
                     f'<td>{"" if v else "no "}{_esc(motor.bc.atomos[n].descripcion)}</td></tr>')
+
+    for et, n, v in getattr(motor, "respuestas_activas", []):
+        l = motor.nombrar(n)
+        filas_r += (f'<tr><td class="f"><b>{et}</b></td><td class="f">{_esc(l if v else "¬" + l)}</td>'
+                    f'<td>{"" if v else "no "}{_esc(motor.bc.atomos[n].descripcion)} '
+                    f'<span class="muted">(respuesta tuya)</span></td></tr>')
 
     arbol_html: List[str] = []
     if arbol and arbol.raiz:
