@@ -231,8 +231,12 @@ def _desc(bc, n: str, v: bool) -> str:
 
 
 def formatear(res: ResultadoAdelante, bc, nombrar: Callable[[str], str],
-              formula_texto: Callable[[Formula], str]) -> str:
+              formula_texto: Callable[[Formula], str],
+              forzados: Optional[Dict[str, bool]] = None) -> str:
+    """forzados: átomos que valen lo mismo en TODAS las ramas abiertas del árbol
+    (se deducen razonando por casos, algo que el encadenamiento solo no hace)."""
     sep = "═" * 64
+    forzados = forzados or {}
     reglas = {r.id: r for r in bc.reglas}
     L = [sep, "ENCADENAMIENTO HACIA ADELANTE", sep, ""]
 
@@ -269,8 +273,8 @@ def formatear(res: ResultadoAdelante, bc, nombrar: Callable[[str], str],
     L += ["", sep, "RESULTADO", sep]
     usados = [n for n in bc.atomos if n in res.valores or n in res.pendientes or n in res.libres]
     if usados:
-        L.append(f"{'Letra':<6} {'Valor':<14} {'Cómo se obtuvo':<16} Significado")
-        L.append(f"{'─' * 5}  {'─' * 13}  {'─' * 15}  {'─' * 30}")
+        L.append(f"{'Letra':<6} {'Valor':<14} {'Cómo se obtuvo':<19} Significado")
+        L.append(f"{'─' * 5}  {'─' * 13}  {'─' * 18}  {'─' * 30}")
         for n in usados:
             v = res.valores.get(n)
             if v is not None:
@@ -281,16 +285,20 @@ def formatear(res: ResultadoAdelante, bc, nombrar: Callable[[str], str],
                     como += " (hecho)"
                 else:
                     como += " (respuesta)"
+            elif n in forzados:
+                val, como = _vf(forzados[n]), "árbol (por casos)"
             elif n in res.pendientes:
                 val, como = "sin determinar", "—"
             else:
                 val, como = "V o F", "sin restricción"
-            L.append(f"{nombrar(n):<6} {val:<14} {como:<16} {bc.atomos[n].descripcion}")
+            L.append(f"{nombrar(n):<6} {val:<14} {como:<19} {bc.atomos[n].descripcion}")
 
+    pend = [n for n in res.pendientes if n not in forzados]
+    por_arbol = [n for n in usados if n not in res.valores and n in forzados]
     total = len(usados)
-    conocidos = sum(1 for n in usados if n in res.valores)
+    conocidos = sum(1 for n in usados if n in res.valores or n in forzados)
     L.append("")
-    if not res.pendientes and not res.reglas_pendientes:
+    if not pend:
         L.append(f"✔ Quedó determinado todo lo que las reglas permiten concluir ({conocidos} átomos). "
                  "Todas las reglas quedan satisfechas.")
         if res.libres:
@@ -298,13 +306,16 @@ def formatear(res: ResultadoAdelante, bc, nombrar: Callable[[str], str],
                      + ", ".join(nombrar(n) for n in res.libres) + ".")
     else:
         L.append(f"Se determinaron {conocidos} de {total} átomos.")
-        if res.pendientes:
-            L.append("Sin determinar: " + ", ".join(nombrar(n) for n in res.pendientes) + ".")
-        if res.reglas_pendientes:
+        L.append("Sin determinar: " + ", ".join(nombrar(n) for n in pend) + ".")
+        pr = [i for i in res.reglas_pendientes
+              if any(n in pend for n in reglas[i].atomos())]
+        if pr:
             L.append("Reglas que siguen esperando información: "
-                     + ", ".join(f"R{i}" for i in res.reglas_pendientes) + ".")
-        L.append("Responde las preguntas de abajo para seguir deduciendo.")
-        L.append("Esta técnica no razona por casos; para decidir algo concreto usa «Consultar».")
+                     + ", ".join(f"R{i}" for i in pr) + ".")
+    if por_arbol:
+        L.append("Razonando por casos (árbol) además se deduce: "
+                 + ", ".join(f"{nombrar(n)} = {_vf(forzados[n])}" for n in por_arbol)
+                 + ". El encadenamiento solo no llega a eso.")
     if res.omitidas:
         L.append("Reglas omitidas por ser demasiado grandes: "
                  + ", ".join(f"R{i}" for i in res.omitidas) + ".")
@@ -312,15 +323,19 @@ def formatear(res: ResultadoAdelante, bc, nombrar: Callable[[str], str],
 
 
 def preguntas(res: ResultadoAdelante, bc, nombrar: Callable[[str], str],
-              maximo: int = 6) -> List[dict]:
-    """Átomos sin valor que aún importan, los más útiles primero."""
+              maximo: int = 6, forzados: Optional[Dict[str, bool]] = None) -> List[dict]:
+    """Átomos sin valor que aún importan, los más útiles primero.
+    No se pregunta lo que el árbol ya deduce (forzados): cualquier respuesta
+    distinta contradiría las reglas."""
+    forz = forzados or {}
     return [{"nombre": n, "letra": nombrar(n),
              "texto": f"¿Es verdad que {bc.atomos[n].descripcion}?"}
-            for n in res.pendientes[:maximo]]
+            for n in res.pendientes if n not in forz][:maximo]
 
 
-def reporte_adelante(motor, respuestas: Optional[Dict[str, bool]] = None):
+def reporte_adelante(motor, respuestas: Optional[Dict[str, bool]] = None,
+                     forzados: Optional[Dict[str, bool]] = None):
     """Para la interfaz: (texto, preguntas). `motor` es un MotorInferencia."""
     res = encadenar_adelante(motor.bc, respuestas)
-    texto = formatear(res, motor.bc, motor.nombrar, motor.formula_texto)
-    return texto, preguntas(res, motor.bc, motor.nombrar)
+    texto = formatear(res, motor.bc, motor.nombrar, motor.formula_texto, forzados)
+    return texto, preguntas(res, motor.bc, motor.nombrar, forzados=forzados)
