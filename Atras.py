@@ -30,7 +30,7 @@ import sys
 from dataclasses import dataclass, field, replace
 from typing import Callable, Dict, List, Optional, Tuple
 
-from logica import Formula
+from logica import Formula, Implica, SiiSolo
 from Encadenamiento import clausulas_de, _nnf, Literal, _Grande
 
 OK, NO, ABIERTO = "ok", "no", "abierto"
@@ -81,6 +81,7 @@ class ResultadoAtras:
     hoja: Optional[Hoja] = None             # pregunta pendiente
     truncado: bool = False
     grandes: List[int] = field(default_factory=list)
+    contrapositivas: bool = False           # True: hizo falta usar las reglas «al revés»
 
 
 def _mejor(n: Nodo) -> List[Hoja]:
@@ -90,9 +91,32 @@ def _mejor(n: Nodo) -> List[Hoja]:
 # ════════════════════════════════════════════════════════════════
 #  DEMOSTRADOR
 # ════════════════════════════════════════════════════════════════
+def _hojas_nnf(t, salida: set) -> set:
+    if t[0] == "l":
+        salida.add((t[1], t[2]))
+    else:
+        for x in t[1]:
+            _hojas_nnf(x, salida)
+    return salida
+
+
+def _cabezas(f: Formula) -> set:
+    """Literales que la regla CONCLUYE (su lado derecho). En «A → B» son los de B;
+    en un «sii» valen los dos lados; en cualquier otra fórmula, todos."""
+    if isinstance(f, Implica):
+        return _hojas_nnf(_nnf(f.der), set())
+    if isinstance(f, SiiSolo):
+        s: set = set()
+        for x in (f.izq, f.der):
+            _hojas_nnf(_nnf(x, True), s)
+            _hojas_nnf(_nnf(x, False), s)
+        return s
+    return _hojas_nnf(_nnf(f), set())
+
+
 class Demostrador:
     def __init__(self, bc, conocidos: Dict[str, bool], origen: Dict[str, str],
-                 forzados: Optional[Dict[str, bool]] = None, omitidas=()):
+                 forzados: Optional[Dict[str, bool]] = None, omitidas=(), directo: bool = False):
         self.conocidos = conocidos                 # hechos y respuestas {átomo: bool}
         self.origen = origen                       # {átomo: 'H1' | 'U2'}
         self.forzados = {n: v for n, v in (forzados or {}).items() if n not in conocidos}
@@ -105,8 +129,11 @@ class Demostrador:
             except (_Grande, TypeError):
                 self.grandes.append(r.id)
                 continue
+            cabezas = _cabezas(r.formula) if directo else None
             for lits in clausulas:
                 for l in lits:
+                    if cabezas is not None and l not in cabezas:
+                        continue        # modo directo: una regla solo sirve para lo que concluye
                     self.por_lit.setdefault(l, []).append((r.id, lits))
         self.cuenta = 0
         self.truncado = False
@@ -213,7 +240,17 @@ class Demostrador:
 
 def resolver(bc, formula: Formula, conocidos: Dict[str, bool], origen: Dict[str, str],
              forzados: Optional[Dict[str, bool]] = None, omitidas=()) -> ResultadoAtras:
-    d = Demostrador(bc, conocidos, origen, forzados, omitidas)
+    # 1.º solo en el sentido de las reglas (A → B sirve para concluir B). Si así no hay
+    # nada más que preguntar ni demostrar, 2.º también «al revés» (contrapositivas).
+    res = _resolver(bc, formula, conocidos, origen, forzados, omitidas, True)
+    if res.veredicto == "no_demostrable":
+        res = _resolver(bc, formula, conocidos, origen, forzados, omitidas, False)
+        res.contrapositivas = True
+    return res
+
+
+def _resolver(bc, formula, conocidos, origen, forzados, omitidas, directo) -> ResultadoAtras:
+    d = Demostrador(bc, conocidos, origen, forzados, omitidas, directo)
     g = d.formula(formula, True)
     if g.estado == OK:
         return ResultadoAtras("probado", g, None, None, d.truncado, d.grandes)

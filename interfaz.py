@@ -41,7 +41,10 @@ AYUDA = """CÓMO USAR LA INTERFAZ
 
 3. «Hacia adelante» parte de los hechos y deduce todo lo que se pueda,
    mostrando el orden en que se dispara cada regla. Si falta información,
-   pregunta (Sí / No) y sigue deduciendo con tus respuestas.
+   pregunta de una en una (Sí / No / No sé) y sigue deduciendo con tus
+   respuestas. «No sé» no cierra ramas: al final una tabla muestra qué se
+   concluiría si ese dato fuera V y qué si fuera F (hasta 3 datos abiertos).
+   «Volver a preguntar los No sé» los devuelve a la cola de preguntas.
 4. «Hacia atrás»: escribe una META (ej. voy a trabajar) y el sistema dice si se
    puede demostrar, mostrando la cadena de reglas y submetas que lo justifican.
    Si le falta un dato, pregunta de una en una (Sí / No / No sé). Si no se puede
@@ -221,6 +224,16 @@ class Sesion:
                 forz[n] = vals.pop()
         return forz
 
+    def _consistente_con(self, valores: dict):
+        """True / False / None: ¿el árbol con esos valores (respuestas + escenario) sigue abierto?"""
+        bc = self.motor.bc
+        extra = [(bc.atomos[n] if v else No(bc.atomos[n]), f"U{k}")
+                 for k, (n, v) in enumerate(valores.items(), start=1) if n in bc.atomos]
+        try:
+            return self._nuevo_arbol_motor(extra).consistente()
+        except Exception:
+            return None
+
     def _aplicar(self, datos: dict) -> str:
         """Acciones comunes a los dos encadenamientos: borrar, omitir o responder.
         datos: {"olvidar": true} | {"omitir": átomo} | {"nombre": átomo, "valor": bool}.
@@ -230,6 +243,8 @@ class Sesion:
             if self._olvidar_respuestas():
                 return ("Se borraron tus respuestas: el árbol, la animación y las "
                         "consultas vuelven a usar solo la base.\n\n")
+        elif datos.get("repreguntar"):
+            self.omitidas.clear()                          # los «No sé» vuelven a la cola de preguntas
         elif datos.get("omitir") in bc.atomos:
             self.omitidas.add(datos["omitir"])
         elif datos.get("nombre") is not None:
@@ -256,12 +271,14 @@ class Sesion:
         """Encadenamiento hacia adelante: parte de los hechos y respuestas."""
         from Encadenamiento import reporte_adelante
         aviso = self._aplicar(self._datos(texto))
-        salida, preguntas = reporte_adelante(self.motor, self.respuestas, self._forzados())
+        salida, preguntas = reporte_adelante(self.motor, self.respuestas, self._forzados(),
+                                             self.omitidas, self._consistente_con)
         if self.respuestas:
             salida += ("\n\nTus respuestas (U1, U2…) también se aplican al árbol, la animación y "
                        "las consultas.\nSe borran con «Borrar mis respuestas» o al cambiar la base.")
         return {"salida": aviso + salida, "preguntas": preguntas, "accion": "adelante",
-                "respuestas": len(self.respuestas) + len(self.omitidas)}
+                "respuestas": len(self.respuestas) + len(self.omitidas),
+                "omitidas": len(self.omitidas)}
 
     # ---------------- encadenamiento hacia atrás ----------------
     def atras(self, texto: str = "") -> dict:
@@ -276,7 +293,8 @@ class Sesion:
 
         def salida(t, preguntas=()):
             return {"salida": aviso + t, "preguntas": list(preguntas), "accion": "atras",
-                    "respuestas": len(self.respuestas) + len(self.omitidas)}
+                    "respuestas": len(self.respuestas) + len(self.omitidas),
+                    "omitidas": len(self.omitidas)}
 
         if not meta:
             return salida("Escribe una meta, por ejemplo: voy a trabajar")
@@ -313,7 +331,11 @@ class Sesion:
                 activas = self._texto_respuestas()
                 self.ultimo_detalle = c.mensaje + (f" (Con tus respuestas: {activas})" if activas else "")
             esperado = {"probado": "verdadero", "refutado": "falso"}.get(res.veredicto)
-            if esperado and c.tipo != esperado:
+            if c.arbol is not None and c.arbol.truncado:          # árbol recortado: no es confiable
+                veredicto_arbol = None
+                nota = ("\n\n(El árbol semántico es demasiado grande y se recortó, así que no se usa "
+                        "para confirmar; el resultado sale solo de las reglas.)")
+            elif esperado and c.tipo != esperado:
                 nota = ("\n\n⚠ Aviso: el árbol semántico no coincide con esta demostración "
                         f"(dice «{c.tipo}»). Revisa la base.")
         texto, preguntas = reporte_atras(res, bc, m.nombrar, m.formula_texto, meta, f,
@@ -457,7 +479,8 @@ PAGINA = r"""<!doctype html>
       <div id="zonaPreguntas" hidden>
         <label id="textoPreguntas">Para seguir deduciendo necesito saber:</label>
         <div id="listaPreguntas"></div>
-        <div class="fila"><button class="peligro" id="btnOlvidar" hidden>Borrar mis respuestas</button></div>
+        <div class="fila"><button id="btnRepreguntar" hidden>Volver a preguntar los «No sé»</button>
+          <button class="peligro" id="btnOlvidar" hidden>Borrar mis respuestas</button></div>
       </div>
       <div id="zonaVista" hidden>
         <div class="fila"><a id="enlace" target="_blank" rel="noopener">Abrir en pestaña nueva</a></div>
@@ -475,7 +498,7 @@ let accionPreguntas = "adelante";
 const cuerpo = (accion, extra) =>
   JSON.stringify(accion === "atras" ? {meta: $("meta").value.trim(), ...extra} : extra);
 
-function mostrarPreguntas(preguntas, respuestas, accion) {
+function mostrarPreguntas(preguntas, respuestas, accion, omitidas) {
   const acc = accionPreguntas = accion || "adelante";
   const lista = $("listaPreguntas");
   lista.replaceChildren();
@@ -503,11 +526,12 @@ function mostrarPreguntas(preguntas, respuestas, accion) {
   }
   $("textoPreguntas").hidden = preguntas.length === 0;
   $("btnOlvidar").hidden = !respuestas;
-  $("zonaPreguntas").hidden = preguntas.length === 0 && !respuestas;
+  $("btnRepreguntar").hidden = !omitidas;
+  $("zonaPreguntas").hidden = preguntas.length === 0 && !respuestas && !omitidas;
 }
 
-function mostrar(titulo, texto, vista, preguntas, respuestas, accion) {
-  mostrarPreguntas(preguntas || [], respuestas || 0, accion);
+function mostrar(titulo, texto, vista, preguntas, respuestas, accion, omitidas) {
+  mostrarPreguntas(preguntas || [], respuestas || 0, accion, omitidas || 0);
   $("titulo").textContent = titulo;
   $("salida").textContent = texto;
   $("salida").scrollTop = 0;
@@ -530,7 +554,7 @@ async function enviar(accion, texto, titulo) {
       body: JSON.stringify({accion, texto})
     });
     const d = await r.json();
-    mostrar(titulo, d.salida, d.vista, d.preguntas, d.respuestas, d.accion);
+    mostrar(titulo, d.salida, d.vista, d.preguntas, d.respuestas, d.accion, d.omitidas);
     return !d.error;
   } catch (e) {
     mostrar("Error", "No hay conexión con el programa. Vuelve a ejecutarlo.\n" + e);
@@ -561,6 +585,8 @@ $("consulta").addEventListener("keydown", e => {
   if (e.key === "Enter") document.querySelector('[data-accion="consultar"]').click();
 });
 
+$("btnRepreguntar").addEventListener("click", () =>
+  enviar(accionPreguntas, cuerpo(accionPreguntas, {repreguntar: true}), TITULOS[accionPreguntas]));
 $("btnOlvidar").addEventListener("click", () =>
   enviar(accionPreguntas, cuerpo(accionPreguntas, {olvidar: true}), TITULOS[accionPreguntas]));
 $("meta").addEventListener("keydown", e => {

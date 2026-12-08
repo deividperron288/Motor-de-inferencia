@@ -23,6 +23,7 @@ Solo depende de logica.py. No modifica la base de conocimiento.
 
 from __future__ import annotations
 from collections import deque
+from itertools import product
 from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional, Tuple
 
@@ -323,19 +324,89 @@ def formatear(res: ResultadoAdelante, bc, nombrar: Callable[[str], str],
 
 
 def preguntas(res: ResultadoAdelante, bc, nombrar: Callable[[str], str],
-              maximo: int = 6, forzados: Optional[Dict[str, bool]] = None) -> List[dict]:
-    """Átomos sin valor que aún importan, los más útiles primero.
-    No se pregunta lo que el árbol ya deduce (forzados): cualquier respuesta
-    distinta contradiría las reglas."""
+              maximo: int = 1, forzados: Optional[Dict[str, bool]] = None,
+              omitidas=()) -> List[dict]:
+    """Átomos sin valor que aún importan, el más útil primero (de uno en uno).
+    No se pregunta lo que el árbol ya deduce (forzados) ni lo que el usuario dejó en «No sé»."""
     forz = forzados or {}
-    return [{"nombre": n, "letra": nombrar(n),
+    return [{"nombre": n, "letra": nombrar(n), "omitir": True,
              "texto": f"¿Es verdad que {bc.atomos[n].descripcion}?"}
-            for n in res.pendientes if n not in forz][:maximo]
+            for n in res.pendientes if n not in forz and n not in omitidas][:maximo]
+
+
+# ════════════════════════════════════════════════════════════════
+#  ESCENARIOS PARA LOS «NO SÉ»
+# ════════════════════════════════════════════════════════════════
+MAX_PENDIENTES = 3          # más de 3 «No sé» (más de 8 escenarios): demasiadas ramas abiertas
+
+
+def escenarios(bc, respuestas: Optional[Dict[str, bool]], omitidas, nombrar,
+               forzados: Optional[Dict[str, bool]] = None, comprobar=None,
+               maximo: int = MAX_PENDIENTES) -> str:
+    """Tabla «si el dato que dijiste No sé fuera V / F, entonces se concluye…».
+    Un «No sé» no cierra ramas ni se toma como Sí o No: cada combinación es un escenario.
+    comprobar(dict) -> True (consistente) / False (todas las ramas se cierran) / None (no se sabe)."""
+    forz = forzados or {}
+    respuestas = dict(respuestas or {})
+    base = encadenar_adelante(bc, respuestas)
+    if base.conflicto is not None:
+        return ""
+    ya = [n for n in bc.atomos if n in omitidas and (n in base.valores or n in forz)]
+    pend = [n for n in bc.atomos if n in omitidas and n not in base.valores and n not in forz]
+    sep = "═" * 64
+    L = ["", sep, "DATOS QUE DIJISTE «NO SÉ»", sep]
+    if ya:
+        L.append("Ya no hace falta responderlos, las reglas los deducen: "
+                 + ", ".join(f"{nombrar(n)} = {_vf(base.valores.get(n, forz.get(n)))}" for n in ya) + ".")
+    if not pend:
+        return "\n".join(L) if ya else ""
+    L.append("Sin responder: " + ", ".join(f"{nombrar(n)} «{bc.atomos[n].descripcion}»" for n in pend) + ".")
+    if len(pend) > maximo:
+        L += [f"Son {len(pend)} datos abiertos ({2 ** len(pend)} combinaciones): demasiadas ramas "
+              f"abiertas, no se puede concluir.",
+              "Responde algunos (botón «Volver a preguntar los No sé») para poder concluir."]
+        return "\n".join(L)
+
+    filas = []                                              # (etiqueta, [conclusiones] | None si imposible)
+    for combo in product((True, False), repeat=len(pend)):
+        asign = dict(zip(pend, combo))
+        etiqueta = " y ".join(f"{nombrar(n)} = {_vf(v)}" for n, v in asign.items())
+        r = encadenar_adelante(bc, {**respuestas, **asign})
+        imposible = r.conflicto is not None
+        if not imposible and comprobar is not None and comprobar({**respuestas, **asign}) is False:
+            imposible = True
+        if imposible:
+            filas.append((etiqueta, asign, None))
+            continue
+        nuevas = [f"{nombrar(n)} = {_vf(v)} «{_desc(bc, n, v)}»" for n, v in r.valores.items()
+                  if n not in base.valores and n not in asign]
+        filas.append((etiqueta, asign, nuevas))
+
+    ancho = max(len(f[0]) for f in filas)
+    L += ["", f"  {'Si…':<{ancho}}  Entonces se concluye", f"  {'─' * ancho}  {'─' * 40}"]
+    for etiqueta, _a, nuevas in filas:
+        if nuevas is None:
+            L.append(f"  {etiqueta:<{ancho}}  ✕ imposible: contradice las reglas")
+        elif not nuevas:
+            L.append(f"  {etiqueta:<{ancho}}  (nada nuevo)")
+        else:
+            L.append(f"  {etiqueta:<{ancho}}  {nuevas[0]}")
+            L += [f"  {'':<{ancho}}  {x}" for x in nuevas[1:]]
+    posibles = [f for f in filas if f[2] is not None]
+    if len(posibles) == 1 and len(filas) > 1:
+        L += ["", "Solo es posible: " + posibles[0][0] + ". Las reglas ya lo fuerzan, aunque no lo supieras."]
+    elif not posibles:
+        L += ["", "Ningún escenario es compatible con las reglas: revisa la base."]
+    L += ["", "(Las conclusiones salen de encadenar hacia adelante en cada escenario.)"]
+    return "\n".join(L)
 
 
 def reporte_adelante(motor, respuestas: Optional[Dict[str, bool]] = None,
-                     forzados: Optional[Dict[str, bool]] = None):
+                     forzados: Optional[Dict[str, bool]] = None,
+                     omitidas=(), comprobar=None):
     """Para la interfaz: (texto, preguntas). `motor` es un MotorInferencia."""
     res = encadenar_adelante(motor.bc, respuestas)
     texto = formatear(res, motor.bc, motor.nombrar, motor.formula_texto, forzados)
-    return texto, preguntas(res, motor.bc, motor.nombrar, forzados=forzados)
+    if omitidas and res.conflicto is None:
+        texto += escenarios(motor.bc, respuestas, set(omitidas), motor.nombrar, forzados, comprobar)
+    return texto, preguntas(res, motor.bc, motor.nombrar, forzados=forzados, omitidas=set(omitidas))
