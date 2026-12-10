@@ -56,6 +56,10 @@ BOTONES
     Átomos y reglas tabla de átomos y reglas con su fórmula
     Hacia adelante  encadenamiento hacia adelante (con preguntas)
     Hacia atrás     encadenamiento hacia atrás: demuestra una meta con submetas
+    Voz             dictado por texto: «Interpretar» muestra cómo se entendió
+                    (en español y en lógica); con «Confirmar y ejecutar» se corre.
+                    Si una frase se parece a un átomo que ya existe, eliges si
+                    es lo mismo o no (nueva regla…, nueva consulta…, etc.)
     Árbol visual    árbol completo en vista HTML
     Animación       animación paso a paso del árbol
     Cargar .txt     carga reglas desde un archivo
@@ -342,6 +346,57 @@ class Sesion:
                                          len(efectivas), len(self.omitidas), veredicto_arbol)
         return salida(texto + nota, preguntas)
 
+    # ---------------- voz (etapa 1: texto dictado) ----------------
+    def voz(self, texto: str, ejecutar: bool) -> dict:
+        """Etapa 1-2. ejecutar=False: interpreta el dictado y pide confirmación (no toca la base).
+        ejecutar=True: texto es JSON {dictado, unir}; corre las órdenes válidas en orden."""
+        import voz as v
+        unir = {}
+        dictado = texto
+        if ejecutar:
+            datos = json.loads(texto or "{}")
+            dictado, unir = datos.get("dictado", ""), datos.get("unir") or {}
+        inter = v.analizar(v.interpretar(dictado, unir), self.motor.bc)
+        previo = v.describir(inter)
+        n = v.validas(inter)
+        if not ejecutar:
+            res = {"salida": previo, "accion": "voz"}
+            if n:
+                res["confirmar"] = {"sugerencias": [{"usado": u, "existente": e}
+                                                    for u, e in inter.sugerencias]}
+            return res
+        if not n:
+            return {"salida": previo, "accion": "voz"}
+        sep = "═" * 64
+        partes, pendientes, ultimo = [previo.split("\n\nSi es correcto")[0]], [], {}
+
+        def volcar():
+            if pendientes:
+                partes.append(self.agregar("\n".join(x + "." for x in pendientes)))
+                pendientes.clear()
+
+        for o in inter.ordenes:
+            if o.error or (not o.texto and o.tipo != "adelante"):
+                continue
+            if o.tipo == "agregar":
+                pendientes.append(o.texto)
+                continue
+            volcar()
+            if o.tipo == "consultar":
+                partes += [f"{sep}\nCONSULTA: {o.texto}\n{sep}", self.consultar(o.texto)]
+            elif o.tipo == "atras":
+                ultimo = self.atras(json.dumps({"meta": o.texto}))
+                ultimo["meta"] = o.texto
+                partes.append(ultimo["salida"])
+            elif o.tipo == "adelante":
+                ultimo = self.adelante("")
+                partes.append(ultimo["salida"])
+        volcar()
+        res = {k: x for k, x in ultimo.items() if k != "salida"}
+        res["salida"] = "\n\n".join(partes)
+        res.setdefault("accion", "voz")
+        return res
+
     # ---------------- vistas visuales ----------------
     def vista(self, tipo: str):
         if tipo == "html":
@@ -365,6 +420,8 @@ class Sesion:
                 return self.adelante(texto)
             if accion == "atras":
                 return self.atras(texto)
+            if accion in ("voz", "voz_ok"):
+                return self.voz(texto, ejecutar=(accion == "voz_ok"))
             if accion == "ayuda":
                 return {"salida": AYUDA}
             if accion in con_texto:
@@ -380,6 +437,13 @@ class Sesion:
 # ════════════════════════════════════════════════════════════════
 #  PÁGINA
 # ════════════════════════════════════════════════════════════════
+def _pagina() -> str:
+    """La página, con la lista de comandos de voz (viene de voz.py) en su sitio."""
+    from html import escape
+    from voz import AYUDA_VOZ
+    return PAGINA.replace('<pre id="ayudaVoz"></pre>', "<pre>" + escape(AYUDA_VOZ) + "</pre>")
+
+
 PAGINA = r"""<!doctype html>
 <html lang="es">
 <head>
@@ -422,6 +486,10 @@ PAGINA = r"""<!doctype html>
   #marco { width:100%; height:75vh; border:1px solid var(--borde); border-radius:7px;
            background:#fff; margin-top:10px; }
   [hidden] { display:none !important; }
+  #zonaVoz { margin-top:12px; padding-top:12px; border-top:1px solid var(--borde); }
+  .sug { margin:6px 0 10px; }
+  .sug .fila { margin-top:4px; }
+  .sug button.elegido { outline:2px solid currentColor; font-weight:600; }
   #zonaPreguntas { margin-top:12px; padding-top:12px; border-top:1px solid var(--borde); }
   .pregunta { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:6px 0; }
   .pregunta span { flex:1 1 240px; }
@@ -459,6 +527,14 @@ PAGINA = r"""<!doctype html>
       </div>
     </section>
     <section>
+      <label for="dictado">Voz · dictado (por ahora escrito)</label>
+      <textarea id="dictado" placeholder="nueva regla si es de día entonces voy a trabajar punto nuevo hecho es de día punto encadenamiento hacia atrás meta voy a trabajar punto"></textarea>
+      <div class="fila">
+        <button class="principal" data-accion="voz">Interpretar</button>
+      </div>
+      <details><summary>Comandos de voz</summary><pre id="ayudaVoz"></pre></details>
+    </section>
+    <section>
       <label>Ver</label>
       <div class="fila">
         <button data-accion="base">Átomos y reglas</button>
@@ -481,6 +557,14 @@ PAGINA = r"""<!doctype html>
         <div id="listaPreguntas"></div>
         <div class="fila"><button id="btnRepreguntar" hidden>Volver a preguntar los «No sé»</button>
           <button class="peligro" id="btnOlvidar" hidden>Borrar mis respuestas</button></div>
+      </div>
+      <div id="zonaVoz" hidden>
+        <label>¿Es correcto lo que entendí?</label>
+        <div id="listaSug"></div>
+        <div class="fila">
+          <button class="principal" id="btnConfirmar">Confirmar y ejecutar</button>
+          <button id="btnCancelarVoz">Cancelar</button>
+        </div>
       </div>
       <div id="zonaVista" hidden>
         <div class="fila"><a id="enlace" target="_blank" rel="noopener">Abrir en pestaña nueva</a></div>
@@ -554,15 +638,57 @@ async function enviar(accion, texto, titulo) {
       body: JSON.stringify({accion, texto})
     });
     const d = await r.json();
+    if (d.meta) $("meta").value = d.meta;
     mostrar(titulo, d.salida, d.vista, d.preguntas, d.respuestas, d.accion, d.omitidas);
+    mostrarConfirmacion(d.confirmar);
     return !d.error;
   } catch (e) {
     mostrar("Error", "No hay conexión con el programa. Vuelve a ejecutarlo.\n" + e);
     return false;
   } finally {
     botones().forEach(b => b.disabled = false);
+    if (confirmarActual) $("btnConfirmar").disabled = !confirmarActual.sugerencias.every(s => s.decidido);
   }
 }
+
+let dictadoPendiente = "";
+let confirmarActual = null;
+const unir = {};
+function mostrarConfirmacion(c) {
+  confirmarActual = c || null;
+  $("zonaVoz").hidden = !c;
+  $("listaSug").innerHTML = "";
+  for (const k in unir) delete unir[k];
+  if (!c) return;
+  dictadoPendiente = $("dictado").value;
+  c.sugerencias.forEach(s => {
+    const div = document.createElement("div");
+    div.className = "sug";
+    const t = document.createElement("div");
+    t.textContent = "«" + s.usado + "» ¿es lo mismo que «" + s.existente + "»?";
+    const fila = document.createElement("div");
+    fila.className = "fila";
+    const si = document.createElement("button"), no = document.createElement("button");
+    si.textContent = "Sí, es el mismo"; no.textContent = "No, es distinto";
+    const elegir = (esMismo) => {
+      if (esMismo) unir[s.usado] = s.existente; else delete unir[s.usado];
+      s.decidido = true;
+      si.classList.toggle("elegido", esMismo); no.classList.toggle("elegido", !esMismo);
+      $("btnConfirmar").disabled = !c.sugerencias.every(x => x.decidido);
+    };
+    si.addEventListener("click", () => elegir(true));
+    no.addEventListener("click", () => elegir(false));
+    fila.append(si, no); div.append(t, fila);
+    $("listaSug").append(div);
+  });
+  $("btnConfirmar").disabled = c.sugerencias.length > 0;
+}
+$("btnConfirmar").addEventListener("click", () =>
+  enviar("voz_ok", JSON.stringify({dictado: dictadoPendiente, unir: {...unir}}), "Dictado ejecutado"));
+$("btnCancelarVoz").addEventListener("click", () => {
+  $("zonaVoz").hidden = true;
+  $("salida").textContent += "\n\nCancelado: no se agregó ni se ejecutó nada.";
+});
 
 document.querySelectorAll("button[data-accion]").forEach(b => {
   b.addEventListener("click", async () => {
@@ -576,6 +702,7 @@ document.querySelectorAll("button[data-accion]").forEach(b => {
     }
     const texto = a === "agregar" ? $("reglas").value
                 : a === "consultar" ? $("consulta").value
+                : a === "voz" ? $("dictado").value
                 : (a === "adelante" || a === "atras") ? cuerpo(a, {}) : "";
     await enviar(a, texto, b.textContent);
   });
@@ -639,7 +766,7 @@ def crear_servidor(sesion: Sesion, puerto: int = 0) -> ThreadingHTTPServer:
                 return self._responder(403, b"Prohibido", "text/plain")
             ruta = self.path.split("?")[0]
             if ruta == "/":
-                return self._responder(200, PAGINA.encode("utf-8"), "text/html")
+                return self._responder(200, _pagina().encode("utf-8"), "text/html")
             if ruta.startswith("/vista/"):
                 archivo = VISTAS.get(ruta[len("/vista/"):])
                 if archivo and os.path.isfile(archivo):

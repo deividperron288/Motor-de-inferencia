@@ -225,10 +225,17 @@ def _vf(v: bool) -> str:
     return "V" if v else "F"
 
 
+def negar_frase(d: str) -> str:
+    """«voy al gym» → «no voy al gym»; «el auto tiene gasolina» → «no es cierto que el auto tiene gasolina»."""
+    from nlp import ARTICULOS
+    primera = d.split()[0].lower() if d.split() else ""
+    return f"no es cierto que {d}" if primera in ARTICULOS else f"no {d}"
+
+
 def _desc(bc, n: str, v: bool) -> str:
     a = bc.atomos.get(n)
     d = a.descripcion if a else n
-    return d if v else f"no {d}"
+    return d if v else negar_frase(d)
 
 
 def formatear(res: ResultadoAdelante, bc, nombrar: Callable[[str], str],

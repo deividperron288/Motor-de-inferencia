@@ -31,7 +31,7 @@ from dataclasses import dataclass, field, replace
 from typing import Callable, Dict, List, Optional, Tuple
 
 from logica import Formula, Implica, SiiSolo
-from Encadenamiento import clausulas_de, _nnf, Literal, _Grande
+from Encadenamiento import clausulas_de, _nnf, Literal, _Grande, negar_frase
 
 OK, NO, ABIERTO = "ok", "no", "abierto"
 LIMITE_NODOS = 20_000
@@ -274,7 +274,7 @@ def _lit(l: Literal, nombrar) -> str:
 
 def _desc(bc, l: Literal) -> str:
     d = bc.atomos[l[0]].descripcion if l[0] in bc.atomos else l[0]
-    return d if l[1] else f"no {d}"
+    return d if l[1] else negar_frase(d)
 
 
 def _necesita(intento: Intento, nombrar) -> List[str]:
