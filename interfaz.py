@@ -527,6 +527,8 @@ PAGINA = r"""<!doctype html>
   #marco { width:100%; height:75vh; border:1px solid var(--borde); border-radius:7px;
            background:#fff; margin-top:10px; }
   [hidden] { display:none !important; }
+  details.ver > summary { cursor:pointer; font-weight:600; font-size:14px; }
+  details.ver[open] > summary { margin-bottom:8px; }
   .nota { font-size:13px; opacity:.75; min-height:1.2em; margin-top:4px; }
   #btnMicro.activo { background:var(--peligro); color:#fff; border-color:var(--peligro); }
   #zonaHablado { margin-top:12px; }
@@ -546,34 +548,7 @@ PAGINA = r"""<!doctype html>
 <main>
   <div>
     <section>
-      <label for="reglas">Reglas y hechos</label>
-      <textarea id="reglas" placeholder="Si es de día entonces voy a trabajar.&#10;Es de día."></textarea>
-      <div class="fila">
-        <button class="principal" data-accion="agregar">Agregar</button>
-        <button id="btnCargar">Cargar .txt</button>
-        <input type="file" id="archivo" accept=".txt,text/plain" hidden>
-      </div>
-    </section>
-    <section>
-      <label for="consulta">Consulta: ¿se deduce?</label>
-      <input type="text" id="consulta" placeholder="voy a trabajar">
-      <div class="fila"><button class="principal" data-accion="consultar">Consultar</button></div>
-    </section>
-    <section>
-      <label>Encadenamiento hacia adelante</label>
-      <div class="fila">
-        <button class="principal" data-accion="adelante">Hacia adelante</button>
-      </div>
-    </section>
-    <section>
-      <label for="meta">Encadenamiento hacia atrás · meta</label>
-      <input type="text" id="meta" placeholder="¿se puede demostrar…?  ej. voy a trabajar">
-      <div class="fila">
-        <button class="principal" data-accion="atras">Hacia atrás</button>
-      </div>
-    </section>
-    <section>
-      <label for="dictado">Voz · dictado (por ahora escrito)</label>
+      <label for="dictado">Voz · dictado</label>
       <textarea id="dictado" placeholder="nueva regla si es de día entonces voy a trabajar punto nuevo hecho es de día punto encadenamiento hacia atrás meta voy a trabajar punto"></textarea>
       <div class="fila">
         <button id="btnMicro">🎤 Hablar</button>
@@ -590,17 +565,47 @@ PAGINA = r"""<!doctype html>
       <details><summary>Comandos de voz</summary><pre id="ayudaVoz"></pre></details>
     </section>
     <section>
-      <label>Ver</label>
+      <label for="reglas">Reglas y hechos</label>
+      <textarea id="reglas" placeholder="Si es de día entonces voy a trabajar.&#10;Es de día."></textarea>
       <div class="fila">
-        <button data-accion="base">Átomos y reglas</button>
-        <button data-accion="html">Árbol visual</button>
-        <button data-accion="animar">Animación</button>
+        <button class="principal" data-accion="agregar">Agregar</button>
+        <button id="btnCargar">Cargar .txt</button>
+        <input type="file" id="archivo" accept=".txt,text/plain" hidden>
       </div>
+    </section>
+    <section>
+      <label for="consulta">Consulta: ¿se deduce?</label>
+      <input type="text" id="consulta" placeholder="voy a trabajar">
+      <div class="fila"><button class="principal" data-accion="consultar">Consultar</button></div>
+    </section>
+    <section>
+      <details class="ver">
+        <summary>Ver</summary>
+        <div class="fila">
+          <button data-accion="base">Átomos y reglas</button>
+          <button data-accion="html">Árbol visual</button>
+          <button data-accion="animar">Animación</button>
+        </div>
+        <div class="fila">
+          <button data-accion="ayuda">Ayuda</button>
+          <button class="peligro" data-accion="reiniciar">Reiniciar</button>
+          <button class="peligro" data-accion="salir">Salir</button>
+        </div>
+      </details>
+    </section>
+    <section>
+      <label>Encadenamiento hacia adelante</label>
       <div class="fila">
-        <button data-accion="ayuda">Ayuda</button>
-        <button class="peligro" data-accion="reiniciar">Reiniciar</button>
-        <button class="peligro" data-accion="salir">Salir</button>
+        <button class="principal" data-accion="adelante">Hacia adelante</button>
       </div>
+    </section>
+    <section>
+      <label for="meta">Encadenamiento hacia atrás · meta</label>
+      <input type="text" id="meta" placeholder="¿se puede demostrar…?  ej. voy a trabajar">
+      <div class="fila">
+        <button class="principal" data-accion="atras">Hacia atrás</button>
+      </div>
+      <div class="nota" id="metaActiva"></div>
     </section>
   </div>
   <div>
@@ -643,8 +648,13 @@ const botones = () => document.querySelectorAll("button");
 
 const TITULOS = {adelante: "Encadenamiento hacia adelante", atras: "Encadenamiento hacia atrás"};
 let accionPreguntas = "adelante";
+// La meta se toma UNA vez, al pulsar «Hacia atrás»; las respuestas siguientes usan esa meta activa.
+let metaActiva = "";
+const mostrarMetaActiva = () => {
+  $("metaActiva").textContent = metaActiva ? "Meta activa: «" + metaActiva + "»" : "";
+};
 const cuerpo = (accion, extra) =>
-  JSON.stringify(accion === "atras" ? {meta: $("meta").value.trim(), ...extra} : extra);
+  JSON.stringify(accion === "atras" ? {meta: metaActiva, ...extra} : extra);
 
 function mostrarPreguntas(preguntas, respuestas, accion, omitidas) {
   const acc = accionPreguntas = accion || "adelante";
@@ -703,7 +713,7 @@ async function enviar(accion, texto, titulo) {
       body: JSON.stringify({accion, texto})
     });
     const d = await r.json();
-    if (d.meta) $("meta").value = d.meta;
+    if (d.meta) { metaActiva = d.meta; mostrarMetaActiva(); }
     mostrar(titulo, d.salida, d.vista, d.preguntas, d.respuestas, d.accion, d.omitidas);
     mostrarConfirmacion(d.confirmar);
     mostrarHablado(d.hablado);
@@ -920,6 +930,11 @@ document.querySelectorAll("button[data-accion]").forEach(b => {
       botones().forEach(x => x.disabled = true);
       return;
     }
+    if (a === "atras") {                                  // aquí se «agrega» la meta, una sola vez
+      const nueva = $("meta").value.trim();
+      if (nueva) { metaActiva = nueva; $("meta").value = ""; mostrarMetaActiva(); }
+    }
+    if (a === "reiniciar") { metaActiva = ""; mostrarMetaActiva(); }
     const texto = a === "agregar" ? $("reglas").value
                 : a === "consultar" ? $("consulta").value
                 : a === "voz" ? $("dictado").value
