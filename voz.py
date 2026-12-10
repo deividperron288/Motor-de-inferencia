@@ -74,26 +74,55 @@ COMANDOS: List[Tuple[str, Tuple[str, ...]]] = [
 ]
 COMANDOS.sort(key=lambda c: -len(c[1]))
 
-AYUDA_VOZ = """COMANDOS DE VOZ (cada oración empieza con uno; di «punto» al terminar)
+AYUDA_VOZ = """COMANDOS DE VOZ
+Cada oración empieza con un comando y
+termina diciendo «punto».
 
-  nueva regla … punto           regla … punto            Ej.: nueva regla si es de día entonces voy a trabajar punto
-  nuevo hecho … punto           hecho … punto            Ej.: nuevo hecho es de día punto
-  (sin comando)                 se toma como regla o hecho
-  nueva consulta … punto        consulta … punto         Ej.: nueva consulta voy a trabajar punto
-  encadenamiento hacia atrás meta … punto                Ej.: encadenamiento hacia atrás meta voy a trabajar punto
-  encadenamiento hacia adelante punto
+• nueva regla … punto   (o: regla …)
+• nuevo hecho … punto   (o: hecho …)
+• sin comando: se toma como regla o hecho
+• nueva consulta … punto   (o: consulta …)
+• encadenamiento hacia atrás meta … punto
+• encadenamiento hacia adelante punto
 
-Antes de ejecutar, «Interpretar» te muestra cómo se entendió cada oración y tú pulsas
-«Confirmar y ejecutar» (o «Cancelar»). Si una frase se parece a un átomo que ya existe
-(camina ≈ camino) te pregunta con botones si es lo mismo.
+Ejemplos:
+  nueva regla si es de día entonces voy a
+  trabajar punto
+  nueva consulta voy a trabajar punto
+  encadenamiento hacia atrás meta voy a
+  trabajar punto
 
-MICRÓFONO: pulsa «🎤 Hablar» y dicta. Las comas y puntos que ponga el reconocedor se descartan:
-solo cuentan las palabras «punto» (corta la oración) y «coma».
-Mientras el sistema habla el micrófono se cierra solo.
-Palabras de control (dichas solas, sin más): «interpretar», «detener», «borrar dictado».
+Antes de ejecutar, «Interpretar» muestra
+cómo se entendió cada oración y tú
+confirmas con el botón «Confirmar y
+ejecutar» (o «Cancelar»). Si una frase se
+parece a un átomo que ya existe
+(camina ≈ camino) pregunta con botones si
+es lo mismo.
 
-Otras palabras que se entienden:  «coma» → ,   «abre paréntesis» / «cierra paréntesis»   «punto y coma» = punto.
-Se ignoran muletillas (eh, mmm, pues…) y los números dichos con letras pasan a cifras (veintitrés → 23)."""
+MICRÓFONO
+Pulsa «🎤 Hablar» y dicta. Las comas y
+puntos que ponga el reconocedor se
+descartan: solo cuentan las palabras
+«punto» (corta la oración) y «coma».
+Mientras el sistema habla, el micrófono
+se cierra solo.
+
+PALABRAS DE CONTROL (dichas solas)
+• «interpretar»: muestra cómo se entendió
+  el dictado
+• «confirmar y ejecutar»: ejecuta lo
+  interpretado y apaga el micrófono (solo
+  si hay algo que confirmar)
+• «detener»: apaga el micrófono
+• «borrar dictado»: vacía la caja
+
+OTRAS PALABRAS
+«coma» → ,   «abre paréntesis» y «cierra
+paréntesis»   «punto y coma» = punto.
+Se ignoran muletillas (eh, mmm, pues…) y
+los números dichos con letras pasan a
+cifras (veintitrés → 23)."""
 
 
 # ════════════════════════════════════════════════════════════════

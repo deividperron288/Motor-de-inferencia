@@ -48,6 +48,8 @@ python motor.py reglas.txt       # arranca cargando un archivo de reglas
 Se abre el navegador en `http://127.0.0.1:<puerto>/` (la dirección también se imprime en la terminal).
 Para terminar, pulsa **Salir** en la página (o `Ctrl+C` en la terminal).
 
+Para usarlo desde **otras computadoras o el celular**, ver la sección 8.
+
 > En Windows, si `python` no funciona, prueba con `py motor.py`.
 
 ---
@@ -134,7 +136,7 @@ La voz usa el navegador (Web Speech API) y la sección **«Voz · dictado»**.
 3. Pulsa **Interpretar** (o di «interpretar»): muestra **cómo entendió** cada oración, en español y en lógica,
    y avisa si alguna no se pudo interpretar (se omitirá).
 4. Si una frase se parece a un átomo que ya existe («camina» ≈ «camino»), elige con botones si es **lo mismo**.
-5. Pulsa **Confirmar y ejecutar** (o **Cancelar**). Las preguntas Sí/No/No sé siguen con botones.
+5. Pulsa **Confirmar y ejecutar** (o di *«confirmar y ejecutar»*) o **Cancelar**. Las preguntas Sí/No/No sé siguen con botones.
 
 ### Comandos
 Cada oración empieza con un comando (sin comando se toma como regla o hecho):
@@ -150,8 +152,17 @@ Cada oración empieza con un comando (sin comando se toma como regla o hecho):
 Ejemplo: *«nueva regla si es de día entonces voy a trabajar punto nuevo hecho es de día punto
 encadenamiento hacia atrás meta voy a trabajar punto»*.
 
-Palabras de control (dichas **solas**): **«interpretar»**, **«detener»** (apaga el micrófono),
-**«borrar dictado»**.
+### Palabras de control
+Se dicen **solas** (sin más palabras en la misma frase) y no se escriben en el dictado:
+
+| Di… | Qué hace |
+|---|---|
+| **«interpretar»** | Muestra cómo se entendió el dictado (igual que el botón **Interpretar**). |
+| **«confirmar y ejecutar»** | Ejecuta lo interpretado (igual que **Confirmar y ejecutar**) y **apaga el micrófono**. Solo actúa si hay algo que confirmar; si hay átomos parecidos por decidir, primero hay que elegir con los botones. |
+| **«detener»** | Apaga el micrófono. |
+| **«borrar dictado»** | Vacía la caja de dictado. |
+
+Flujo completo solo con la voz: dictar → *«interpretar»* → revisar lo que entendió → *«confirmar y ejecutar»*.
 
 ### Normalización y puntuación
 - Se pasa a minúsculas, se quitan muletillas («eh», «mmm», «pues»…), los números dichos con letras pasan a cifras
@@ -198,4 +209,40 @@ todo el eco). Si Chrome lo corta por silencio, se reabre solo mientras no lo apa
 - Cada frase distinta es un átomo distinto; «camina» y «camino» solo se unen si tú lo confirmas.
 - En bases grandes (decenas de reglas) el árbol puede crecer mucho y recortarse; los encadenamientos siguen
   funcionando y lo avisan.
-- El servidor solo escucha en `127.0.0.1`: no es accesible desde otras computadoras.
+- Por defecto el servidor solo escucha en `127.0.0.1`; para otras computadoras hay que arrancar con `--red` (sección 8).
+- Hay **una sola sesión**: quien entre (local o por red) ve y modifica la misma base, respuestas y meta activa.
+
+---
+
+## 8. Usarlo desde otras computadoras (`--red`)
+
+```bash
+python motor.py --red                       # abre la red con HTTPS y una clave aleatoria
+python motor.py --red --clave=miclave       # eliges la clave
+python motor.py --red --puerto=9000         # eliges el puerto (por defecto 8765)
+python motor.py --red reglas.txt            # también con un archivo de reglas
+```
+Las opciones llevan `=` (`--clave=miclave`) para no confundirse con el nombre de un archivo.
+
+Al arrancar, la terminal muestra algo como:
+```
+Interfaz disponible en http://127.0.0.1:41233/
+ACCESO DESDE OTRAS COMPUTADORAS
+   https://192.168.1.20:8765/
+   Clave de acceso: k3J9xQ2w
+```
+- En **esta** computadora sigue abriéndose la dirección local, **sin clave**.
+- En las **otras**, abre la dirección `https://IP:puerto/` y escribe la clave (o entra directo con
+  `https://IP:puerto/?clave=LACLAVE`). Deben estar en la misma red.
+- **Certificado:** el programa crea uno propio con `openssl` (se guarda en `~/.motor_inferencia` y se reutiliza).
+  El navegador avisará que «no es de confianza»: pulsa **Avanzado → Continuar**. Es normal con certificados propios.
+  Si no hay `openssl` (en Windows suele venir con Git for Windows), arranca sin HTTPS y lo avisa.
+  También puedes usar el tuyo con `--cert=cert.pem --llave=llave.pem`.
+- **Micrófono:** los navegadores solo lo permiten en **HTTPS o localhost**. Por eso, por red hace falta HTTPS;
+  con `--sin-https` todo funciona menos el 🎤 (el botón se desactiva y lo explica). Escribir, los encadenamientos
+  y la lectura en voz alta funcionan igual.
+- **Firewall:** si otra computadora no conecta, permite el puerto en el firewall de la máquina que corre el programa.
+- **Seguridad:** sin la clave no se puede ver ni hacer nada; está pensado para una red de confianza (casa, laboratorio),
+  no para publicarlo en internet. Cualquiera con la clave puede cambiar la base o cerrar el programa con **Salir**.
+- Una alternativa sin certificado: un túnel SSH (`ssh -L 8000:127.0.0.1:<puerto> usuario@servidor`) y abrir
+  `http://127.0.0.1:8000/` en la otra computadora; ahí el micrófono funciona porque es «localhost».

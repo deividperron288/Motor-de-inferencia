@@ -12,6 +12,4 @@ Si llueve y tomo el autobús entonces llego tarde.
 
 Es de día o llueve.
 
-Si llueve entonces llego tarde.
-
 Si me quedo en casa entonces llueve.

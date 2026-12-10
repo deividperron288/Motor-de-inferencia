@@ -11,12 +11,18 @@ USO
 """
 
 from __future__ import annotations
+import hmac
 import json
 import os
+import secrets
+import socket
+import ssl
 import sys
 import threading
+import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs
 
 from logica import No
 
@@ -61,8 +67,9 @@ BOTONES
                     Si una frase se parece a un átomo que ya existe, eliges si
                     es lo mismo o no (nueva regla…, nueva consulta…, etc.)
     🎤 Hablar       dicta con el micrófono (Chrome o Edge, con internet). Se cierra
-                    solo mientras el sistema habla. Di «interpretar», «detener»
-                    o «borrar dictado» solas para controlarlo sin tocar el ratón.
+                    solo mientras el sistema habla. Di «interpretar», «detener»,
+                    «borrar dictado» o «confirmar y ejecutar» solas para controlarlo sin
+                    tocar el ratón (al ejecutar, el micrófono se cierra).
     Escuchar        lee en voz alta la explicación de la conclusión (hacia adelante,
                     hacia atrás y consulta): primero lo esencial y, con «Explicar con
                     más detalle», paso a paso. «Leer automáticamente» la lee sola.
@@ -482,7 +489,7 @@ def _pagina() -> str:
     """La página, con la lista de comandos de voz (viene de voz.py) en su sitio."""
     from html import escape
     from voz import AYUDA_VOZ
-    return PAGINA.replace('<pre id="ayudaVoz"></pre>', "<pre>" + escape(AYUDA_VOZ) + "</pre>")
+    return PAGINA.replace('<pre id="ayudaVoz"></pre>', '<pre id="ayudaVoz">' + escape(AYUDA_VOZ) + "</pre>")
 
 
 PAGINA = r"""<!doctype html>
@@ -533,7 +540,10 @@ PAGINA = r"""<!doctype html>
   #btnMicro.activo { background:var(--peligro); color:#fff; border-color:var(--peligro); }
   #zonaHablado { margin-top:12px; }
   #zonaHablado .auto { display:inline-flex; align-items:center; gap:6px; font-size:13px; font-weight:400; }
-  #textoHablado { white-space:pre-wrap; max-height:220px; overflow:auto; }
+  #textoHablado, #ayudaVoz { white-space:pre-wrap; overflow-wrap:anywhere; max-width:100%;
+            max-height:320px; overflow:auto; margin:8px 0 0; font-size:.85rem;
+            font-family:Consolas, "DejaVu Sans Mono", monospace; }
+  details > summary { cursor:pointer; }
   #zonaVoz { margin-top:12px; padding-top:12px; border-top:1px solid var(--borde); }
   .sug { margin:6px 0 10px; }
   .sug .fila { margin-top:4px; }
@@ -792,13 +802,21 @@ let reconocedor = null, microActivo = false, escuchando = false, iniciando = fal
 const sinAcentos = s => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
                          .replace(/[^a-zñ ]/g, " ").replace(/\s+/g, " ").trim();
 
+let mensajeTemp = "", hastaMensaje = 0;
+function avisarMicro(t) { mensajeTemp = t; hastaMensaje = Date.now() + 5000; estadoMicro(); }
 function estadoMicro() {
   const b = $("btnMicro");
   b.classList.toggle("activo", microActivo);
   b.textContent = microActivo ? "⏹ Dejar de escuchar" : "🎤 Hablar";
   b.disabled = !SR;
   if (!SR) { $("estadoMicro").textContent = "Este navegador no reconoce voz: usa Chrome o Edge."; return; }
-  $("estadoMicro").textContent = !microActivo ? (avisoMicro || "Micrófono apagado.")
+  if (!window.isSecureContext) {
+    b.disabled = true;
+    $("estadoMicro").textContent = "El micrófono solo funciona en https o en localhost: abre la dirección https:// que muestra el programa (ver README).";
+    return;
+  }
+  $("estadoMicro").textContent = (microActivo && Date.now() < hastaMensaje) ? "ℹ " + mensajeTemp
+    : !microActivo ? (avisoMicro || "Micrófono apagado.")
     : hablando() ? "Micrófono en pausa mientras el sistema habla…"
     : escuchando ? "🎙 Escuchando… di tus oraciones y termina cada una con «punto»."
     : "Iniciando micrófono…";
@@ -850,6 +868,13 @@ function fraseDictada(t) {
   const n = sinAcentos(t);
   if (["detener", "parar", "dejar de escuchar"].includes(n)) return apagarMicro();
   if (n === "interpretar") return document.querySelector('[data-accion="voz"]').click();
+  if (n === "confirmar y ejecutar") {
+    const btn = $("btnConfirmar");
+    if ($("zonaVoz").hidden) { avisarMicro("No hay nada que confirmar: di «interpretar» primero."); return; }
+    if (btn.disabled) { avisarMicro("Antes elige con los botones si los átomos parecidos son lo mismo."); return; }
+    apagarMicro();                                  // al ejecutar, el micrófono se cierra
+    return btn.click();
+  }
   if (["borrar dictado", "limpiar dictado"].includes(n)) { $("dictado").value = ""; return; }
   // El reconocedor mete comas y puntos por su cuenta y cortan las oraciones: se descartan.
   // Solo valen las palabras dichas: «punto» corta una oración y «coma» pone una coma.
@@ -979,27 +1004,81 @@ enviar("inicio", "", "Inicio");
 # ════════════════════════════════════════════════════════════════
 #  SERVIDOR
 # ════════════════════════════════════════════════════════════════
-def crear_servidor(sesion: Sesion, puerto: int = 0) -> ThreadingHTTPServer:
+PAGINA_CLAVE = """<!doctype html><html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>Motor de inferencia lógico</title>
+<style>body{font-family:system-ui,sans-serif;background:#f4f5f7;color:#1d2330;display:grid;place-items:center;min-height:100vh;margin:0}
+@media (prefers-color-scheme: dark){body{background:#14171c;color:#e6e9ef}input{background:#1d222b;color:inherit}}
+form{background:rgba(127,127,127,.12);padding:24px;border-radius:12px;width:min(320px,90vw)}
+input,button{font:inherit;padding:8px 10px;width:100%;box-sizing:border-box;margin-top:10px;border-radius:8px;border:1px solid #8886}
+button{cursor:pointer;background:#2f5fd0;color:#fff;border:0}.e{color:#c0392b;margin:8px 0 0}</style></head><body>
+<form method="post" action="/login"><b>Motor de inferencia lógico</b>
+<input type="password" name="clave" placeholder="Clave de acceso" autofocus required>
+<button>Entrar</button>__ERROR__</form></body></html>"""
+
+COOKIE = "motor_sesion"
+
+
+def crear_servidor(sesion: Sesion, puerto: int = 0, *, red: bool = False, clave: str = "",
+                   contexto_ssl=None, al_salir=None) -> ThreadingHTTPServer:
+    """Servidor local (sin clave, solo 127.0.0.1) o, con red=True, servidor para otras computadoras
+    (0.0.0.0) que exige la clave de acceso y, si hay contexto_ssl, usa HTTPS."""
+    sesiones: set = set()                       # tokens de las sesiones que ya pusieron la clave
+
     class Manejador(BaseHTTPRequestHandler):
         def log_message(self, *args):         # sin mensajes en la consola
             pass
 
-        def _responder(self, codigo: int, cuerpo: bytes, tipo: str):
+        def _responder(self, codigo: int, cuerpo: bytes, tipo: str, extra=()):
             self.send_response(codigo)
             self.send_header("Content-Type", f"{tipo}; charset=utf-8")
             self.send_header("Content-Length", str(len(cuerpo)))
             self.send_header("Cache-Control", "no-store")
+            for k, v in extra:
+                self.send_header(k, v)
             self.end_headers()
             self.wfile.write(cuerpo)
 
         def _host_valido(self) -> bool:
+            if red:                              # con clave: vale cualquier nombre o IP
+                return True
             host = self.headers.get("Host", "").split(":")[0]
             return host in ("127.0.0.1", "localhost")
+
+        def _autenticado(self) -> bool:
+            if not red:
+                return True
+            for parte in self.headers.get("Cookie", "").split(";"):
+                k, _, v = parte.strip().partition("=")
+                if k == COOKIE and any(hmac.compare_digest(v, t) for t in sesiones):
+                    return True
+            return False
+
+        def _clave_ok(self, intento: str) -> bool:
+            return bool(clave) and hmac.compare_digest(intento.encode(), clave.encode())
+
+        def _entrar(self):
+            token = secrets.token_urlsafe(24)
+            sesiones.add(token)
+            atributos = f"{COOKIE}={token}; Path=/; HttpOnly; SameSite=Strict"
+            if contexto_ssl is not None:
+                atributos += "; Secure"
+            self._responder(303, b"", "text/plain", [("Location", "/"), ("Set-Cookie", atributos)])
+
+        def _pedir_clave(self, error: bool = False):
+            html = PAGINA_CLAVE.replace("__ERROR__", '<p class="e">Clave incorrecta.</p>' if error else "")
+            self._responder(401 if error else 200, html.encode("utf-8"), "text/html")
 
         def do_GET(self):
             if not self._host_valido():
                 return self._responder(403, b"Prohibido", "text/plain")
-            ruta = self.path.split("?")[0]
+            ruta, _, consulta = self.path.partition("?")
+            if not self._autenticado():
+                intento = parse_qs(consulta).get("clave", [""])[0]
+                if intento and self._clave_ok(intento):
+                    return self._entrar()
+                if intento:
+                    time.sleep(1)
+                return self._pedir_clave(error=bool(intento))
             if ruta == "/":
                 return self._responder(200, _pagina().encode("utf-8"), "text/html")
             if ruta.startswith("/vista/"):
@@ -1010,10 +1089,21 @@ def crear_servidor(sesion: Sesion, puerto: int = 0) -> ThreadingHTTPServer:
             self._responder(404, b"No encontrado", "text/plain")
 
         def do_POST(self):
+            if red and self.path == "/login":
+                largo = min(int(self.headers.get("Content-Length", 0) or 0), 1024)
+                datos = parse_qs(self.rfile.read(largo).decode("utf-8", "replace"))
+                if self._clave_ok(datos.get("clave", [""])[0]):
+                    return self._entrar()
+                time.sleep(1)                    # frena los intentos de adivinar la clave
+                return self._pedir_clave(error=True)
             tipo = self.headers.get("Content-Type", "")
             if (not self._host_valido() or self.path != "/api"
                     or not tipo.startswith("application/json")):
                 return self._responder(403, b"Prohibido", "text/plain")
+            if not self._autenticado():
+                return self._responder(401, json.dumps(
+                    {"salida": "Sesión no válida: recarga la página e ingresa la clave de acceso.",
+                     "error": True}).encode("utf-8"), "application/json")
             salir = False
             try:
                 largo = int(self.headers.get("Content-Length", 0))
@@ -1028,13 +1118,137 @@ def crear_servidor(sesion: Sesion, puerto: int = 0) -> ThreadingHTTPServer:
                 res = {"salida": f"Error: {type(e).__name__}: {e}", "error": True}
             self._responder(200, json.dumps(res).encode("utf-8"), "application/json")
             if salir:
-                threading.Thread(target=self.server.shutdown, daemon=True).start()
+                parar = al_salir or self.server.shutdown
+                threading.Thread(target=parar, daemon=True).start()
 
-    return ThreadingHTTPServer(("127.0.0.1", puerto), Manejador)
+    class Servidor(ThreadingHTTPServer):
+        def handle_error(self, request, client_address):     # apretones TLS rechazados, etc.
+            pass
+
+    servidor = Servidor(("0.0.0.0" if red else "127.0.0.1", puerto), Manejador)
+    if contexto_ssl is not None:
+        servidor.socket = contexto_ssl.wrap_socket(servidor.socket, server_side=True,
+                                                   do_handshake_on_connect=False)
+    return servidor
 
 
-def iniciar(motor, ruta: str = ""):
-    """Abre la interfaz en el navegador y espera hasta que se pulse «Salir»."""
+# ════════════════════════════════════════════════════════════════
+#  ACCESO DESDE OTRAS COMPUTADORAS  (--red)
+# ════════════════════════════════════════════════════════════════
+def _ips_locales() -> list:
+    ips = set()
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(("10.255.255.255", 1))          # no envía nada: solo averigua la interfaz de red
+        ips.add(s.getsockname()[0])
+        s.close()
+    except OSError:
+        pass
+    try:
+        ips.update(socket.gethostbyname_ex(socket.gethostname())[2])
+    except OSError:
+        pass
+    return sorted(i for i in ips if not i.startswith("127."))
+
+
+def _certificado(ips: list):
+    """(cert.pem, llave.pem) autofirmado en ~/.motor_inferencia, o None si no hay `openssl`."""
+    import shutil
+    import subprocess
+    carpeta = os.path.join(os.path.expanduser("~"), ".motor_inferencia")
+    cert, llave, marca = (os.path.join(carpeta, n) for n in ("cert.pem", "llave.pem", "ips.txt"))
+    huella = ",".join(ips)
+    try:
+        os.makedirs(carpeta, exist_ok=True)
+        if (os.path.isfile(cert) and os.path.isfile(llave) and os.path.isfile(marca)
+                and open(marca, encoding="utf-8").read() == huella
+                and time.time() - os.path.getmtime(cert) < 300 * 86400):
+            return cert, llave                       # el de la vez anterior sigue valiendo
+        openssl = shutil.which("openssl")
+        if not openssl:
+            return None
+        san = "subjectAltName=DNS:localhost,IP:127.0.0.1" + "".join(f",IP:{i}" for i in ips)
+        base = [openssl, "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", llave,
+                "-out", cert, "-days", "365", "-subj", "/CN=motor-inferencia"]
+        for extra in (["-addext", san], []):         # openssl viejos no conocen -addext
+            r = subprocess.run(base + extra, capture_output=True, timeout=60)
+            if r.returncode == 0 and os.path.isfile(cert) and os.path.isfile(llave):
+                try:
+                    os.chmod(llave, 0o600)
+                except OSError:
+                    pass
+                with open(marca, "w", encoding="utf-8") as fh:
+                    fh.write(huella)
+                return cert, llave
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return None
+
+
+def _opciones(argv) -> dict:
+    """--red  --clave=X  --puerto=N  --sin-https  --cert=ruta --llave=ruta   (con =, para que motor.py no los tome por un archivo)"""
+    o = {"red": False, "clave": "", "puerto": 8765, "https": True, "cert": "", "llave": ""}
+    for a in argv:
+        if a == "--red":
+            o["red"] = True
+        elif a == "--sin-https":
+            o["https"] = False
+        elif a.startswith("--clave="):
+            o["clave"] = a.split("=", 1)[1]
+        elif a.startswith("--puerto="):
+            try:
+                o["puerto"] = int(a.split("=", 1)[1])
+            except ValueError:
+                pass
+        elif a.startswith("--cert="):
+            o["cert"] = a.split("=", 1)[1]
+        elif a.startswith("--llave="):
+            o["llave"] = a.split("=", 1)[1]
+    return o
+
+
+def preparar_red(sesion: Sesion, opciones: dict, al_salir=None):
+    """Crea el servidor para otras computadoras. Devuelve (servidor, líneas de texto con cómo entrar)."""
+    clave = opciones["clave"] or secrets.token_urlsafe(6)
+    ips = _ips_locales()
+    ctx, avisos = None, []
+    if opciones["https"]:
+        par = (opciones["cert"], opciones["llave"]) if opciones["cert"] and opciones["llave"] \
+            else _certificado(ips)
+        if par:
+            try:
+                ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+                ctx.load_cert_chain(*par)
+            except (ssl.SSLError, OSError) as e:
+                ctx = None
+                avisos.append(f"No se pudo usar el certificado ({e}).")
+        else:
+            avisos.append("No se encontró `openssl` para crear el certificado.")
+    esquema = "https" if ctx is not None else "http"
+    try:
+        servidor = crear_servidor(sesion, opciones["puerto"], red=True, clave=clave,
+                                  contexto_ssl=ctx, al_salir=al_salir)
+    except OSError:
+        servidor = crear_servidor(sesion, 0, red=True, clave=clave, contexto_ssl=ctx, al_salir=al_salir)
+    puerto = servidor.server_address[1]
+    L = ["", "ACCESO DESDE OTRAS COMPUTADORAS"]
+    for ip in (ips or ["<IP de esta computadora>"]):
+        L.append(f"   {esquema}://{ip}:{puerto}/")
+    L.append(f"   Clave de acceso: {clave}")
+    if ctx is not None:
+        L.append("   El navegador avisará que el certificado no es de confianza (es propio): "
+                 "«Avanzado» → «Continuar». Con HTTPS sí funciona el micrófono.")
+    else:
+        L += [f"   ⚠ {a}" for a in avisos]
+        L.append("   ⚠ Sin HTTPS el micrófono NO funciona desde otras computadoras "
+                 "(sí escribir, los encadenamientos y la lectura en voz alta).")
+    return servidor, L
+
+
+def iniciar(motor, ruta: str = "", argv=None):
+    """Abre la interfaz en el navegador y espera hasta que se pulse «Salir».
+    Con --red también se puede entrar desde otras computadoras (ver _opciones)."""
+    opciones = _opciones(sys.argv[1:] if argv is None else argv)
     sesion = Sesion(motor)
     if ruta:
         try:
@@ -1042,17 +1256,32 @@ def iniciar(motor, ruta: str = ""):
             sesion.inicio = "\n".join([str(r.informe), "", motor.reporte(), "", r.mensaje])
         except (OSError, UnicodeError) as e:
             sesion.inicio = f"No se pudo abrir el archivo: {e}"
-    servidor = crear_servidor(sesion)
-    url = f"http://127.0.0.1:{servidor.server_address[1]}/"
+    servidores: list = []
+
+    def parar_todo():
+        for s in servidores:
+            threading.Thread(target=s.shutdown, daemon=True).start()
+
+    local = crear_servidor(sesion, al_salir=parar_todo)
+    servidores.append(local)
+    texto_red: list = []
+    if opciones["red"]:
+        remoto, texto_red = preparar_red(sesion, opciones, parar_todo)
+        servidores.append(remoto)
+        threading.Thread(target=remoto.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{local.server_address[1]}/"
     if sys.stdout:                            # no existe con pythonw
         print(f"Interfaz disponible en {url}", flush=True)
+        for linea in texto_red:
+            print(linea, flush=True)
     webbrowser.open(url)
     try:
-        servidor.serve_forever()
+        local.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
-        servidor.server_close()
+        for s in servidores:
+            s.server_close()
 
 
 if __name__ == "__main__":
