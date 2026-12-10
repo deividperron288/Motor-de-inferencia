@@ -60,6 +60,12 @@ BOTONES
                     (en español y en lógica); con «Confirmar y ejecutar» se corre.
                     Si una frase se parece a un átomo que ya existe, eliges si
                     es lo mismo o no (nueva regla…, nueva consulta…, etc.)
+    🎤 Hablar       dicta con el micrófono (Chrome o Edge, con internet). Se cierra
+                    solo mientras el sistema habla. Di «interpretar», «detener»
+                    o «borrar dictado» solas para controlarlo sin tocar el ratón.
+    Escuchar        lee en voz alta la explicación de la conclusión (hacia adelante,
+                    hacia atrás y consulta): primero lo esencial y, con «Explicar con
+                    más detalle», paso a paso. «Leer automáticamente» la lee sola.
     Árbol visual    árbol completo en vista HTML
     Animación       animación paso a paso del árbol
     Cargar .txt     carga reglas desde un archivo
@@ -78,6 +84,7 @@ class Sesion:
         self.inicio = AYUDA
         self.respuestas = {}                  # respuestas Sí/No del usuario {átomo: bool}
         self.omitidas = set()                 # átomos a los que contestó «No sé»
+        self.hablado = None                   # {"corto", "detalle"} de la última explicación
         motor.respuestas_activas = []         # [(U1, átomo, valor)] — lo lee visual.py
         # Las respuestas entran como fórmulas extra (U1, U2…) en TODO árbol que
         # construya el motor: árbol, animación y consultas.
@@ -173,10 +180,26 @@ class Sesion:
         self.ultimo_titulo = f"Consulta: {texto}"
         activas = self._texto_respuestas()
         self.ultimo_detalle = c.mensaje + (f" (Con tus respuestas: {activas})" if activas else "")
+        self.hablado = self._hablado_consulta(texto, c)
         lineas = [f"Consulta C: {self.motor.formula_texto(c.formula)}"]
         if activas:
             lineas.append(f"Respuestas activas: {activas}")
         return "\n".join(lineas + [c.arbol.imprimir(120), f"{veredicto} — {c.mensaje}"])
+
+    def _hablado_consulta(self, texto: str, c) -> dict:
+        """Explicación hablada de una consulta: la cadena de reglas si existe; si no, el veredicto del árbol."""
+        from Atras import resolver
+        from hablado import hablar_atras, hablar_consulta
+        bc = self.motor.bc
+        if c.tipo in ("verdadero", "falso") and "inconsistente" not in c.mensaje.lower():
+            try:
+                conocidos, origen, _ = self._contexto_demostracion()
+                res = resolver(bc, c.formula, conocidos, origen, self._forzados(), self.omitidas)
+                if res.veredicto == {"verdadero": "probado", "falso": "refutado"}[c.tipo]:
+                    return hablar_atras(res, bc, texto, c.tipo)
+            except Exception:
+                pass
+        return hablar_consulta(c.tipo, texto, c.mensaje)
 
     # ---------------- reportes ----------------
     def atomos(self) -> str:
@@ -280,11 +303,26 @@ class Sesion:
         if self.respuestas:
             salida += ("\n\nTus respuestas (U1, U2…) también se aplican al árbol, la animación y "
                        "las consultas.\nSe borran con «Borrar mis respuestas» o al cambiar la base.")
+        from Encadenamiento import encadenar_adelante
+        from hablado import hablar_adelante
+        self.hablado = hablar_adelante(encadenar_adelante(self.motor.bc, self.respuestas),
+                                       self.motor.bc, self._forzados())
         return {"salida": aviso + salida, "preguntas": preguntas, "accion": "adelante",
                 "respuestas": len(self.respuestas) + len(self.omitidas),
                 "omitidas": len(self.omitidas)}
 
     # ---------------- encadenamiento hacia atrás ----------------
+    def _contexto_demostracion(self):
+        """(conocidos, origen, respuestas efectivas): hechos H# y respuestas U# de la base actual."""
+        bc = self.motor.bc
+        conocidos, origen = {}, {}
+        for k, (n, v) in enumerate(bc.hechos.items(), start=1):
+            conocidos[n], origen[n] = v, f"H{k}"
+        efectivas = self._efectivas()
+        for k, (n, v) in enumerate(efectivas, start=1):
+            conocidos[n], origen[n] = v, f"U{k}"
+        return conocidos, origen, efectivas
+
     def atras(self, texto: str = "") -> dict:
         """Encadenamiento hacia atrás: demuestra una META con submetas y pregunta lo que falta.
         texto: JSON {"meta": "…", "nombre": átomo, "valor": bool, "omitir": átomo, "olvidar": true}."""
@@ -319,12 +357,7 @@ class Sesion:
             return salida("⚠ LA BASE ES INCONSISTENTE: todas las ramas del árbol se cierran.\n"
                           "Las reglas y los hechos ya se contradicen, así que cualquier meta se "
                           "'demuestra' y la cadena no tendría sentido.\nRevisa las reglas con «Árbol visual».")
-        conocidos, origen = {}, {}
-        for k, (n, v) in enumerate(bc.hechos.items(), start=1):
-            conocidos[n], origen[n] = v, f"H{k}"
-        efectivas = self._efectivas()
-        for k, (n, v) in enumerate(efectivas, start=1):
-            conocidos[n], origen[n] = v, f"U{k}"
+        conocidos, origen, efectivas = self._contexto_demostracion()
         res = resolver(bc, f, conocidos, origen, self._forzados(), self.omitidas)
         veredicto_arbol, nota = None, ""
         if res.veredicto != "pregunta":                           # el árbol (completo) confirma
@@ -344,6 +377,8 @@ class Sesion:
                         f"(dice «{c.tipo}»). Revisa la base.")
         texto, preguntas = reporte_atras(res, bc, m.nombrar, m.formula_texto, meta, f,
                                          len(efectivas), len(self.omitidas), veredicto_arbol)
+        from hablado import hablar_atras
+        self.hablado = hablar_atras(res, bc, meta, veredicto_arbol, len(self.omitidas))
         return salida(texto + nota, preguntas)
 
     # ---------------- voz (etapa 1: texto dictado) ----------------
@@ -414,23 +449,29 @@ class Sesion:
                      "cargar": self.cargar}
         sin_texto = {"base": self.base, "reiniciar": self.reiniciar}
         with self.candado:
+            self.hablado = None                      # explicación hablada (la fija quien razona)
+            res = None
             if accion == "inicio":
-                return {"salida": self.inicio}
-            if accion == "adelante":
-                return self.adelante(texto)
-            if accion == "atras":
-                return self.atras(texto)
-            if accion in ("voz", "voz_ok"):
-                return self.voz(texto, ejecutar=(accion == "voz_ok"))
-            if accion == "ayuda":
-                return {"salida": AYUDA}
-            if accion in con_texto:
-                return {"salida": con_texto[accion](texto)}
-            if accion in sin_texto:
-                return {"salida": sin_texto[accion]()}
-            if accion in VISTAS:
+                res = {"salida": self.inicio}
+            elif accion == "adelante":
+                res = self.adelante(texto)
+            elif accion == "atras":
+                res = self.atras(texto)
+            elif accion in ("voz", "voz_ok"):
+                res = self.voz(texto, ejecutar=(accion == "voz_ok"))
+            elif accion == "ayuda":
+                res = {"salida": AYUDA}
+            elif accion in con_texto:
+                res = {"salida": con_texto[accion](texto)}
+            elif accion in sin_texto:
+                res = {"salida": sin_texto[accion]()}
+            elif accion in VISTAS:
                 ruta = self.vista(accion)
-                return {"salida": f"Vista guardada en {ruta}", "vista": f"/vista/{accion}"}
+                res = {"salida": f"Vista guardada en {ruta}", "vista": f"/vista/{accion}"}
+            if res is not None:
+                if self.hablado and accion in ("adelante", "atras", "consultar", "voz_ok"):
+                    res["hablado"] = self.hablado
+                return res
         return {"salida": "Acción desconocida.", "error": True}
 
 
@@ -486,6 +527,11 @@ PAGINA = r"""<!doctype html>
   #marco { width:100%; height:75vh; border:1px solid var(--borde); border-radius:7px;
            background:#fff; margin-top:10px; }
   [hidden] { display:none !important; }
+  .nota { font-size:13px; opacity:.75; min-height:1.2em; margin-top:4px; }
+  #btnMicro.activo { background:var(--peligro); color:#fff; border-color:var(--peligro); }
+  #zonaHablado { margin-top:12px; }
+  #zonaHablado .auto { display:inline-flex; align-items:center; gap:6px; font-size:13px; font-weight:400; }
+  #textoHablado { white-space:pre-wrap; max-height:220px; overflow:auto; }
   #zonaVoz { margin-top:12px; padding-top:12px; border-top:1px solid var(--borde); }
   .sug { margin:6px 0 10px; }
   .sug .fila { margin-top:4px; }
@@ -530,8 +576,17 @@ PAGINA = r"""<!doctype html>
       <label for="dictado">Voz · dictado (por ahora escrito)</label>
       <textarea id="dictado" placeholder="nueva regla si es de día entonces voy a trabajar punto nuevo hecho es de día punto encadenamiento hacia atrás meta voy a trabajar punto"></textarea>
       <div class="fila">
+        <button id="btnMicro">🎤 Hablar</button>
         <button class="principal" data-accion="voz">Interpretar</button>
+        <select id="idioma" title="Idioma del reconocimiento de voz">
+          <option value="es-MX">Español (México)</option>
+          <option value="es-ES">Español (España)</option>
+          <option value="es-AR">Español (Argentina)</option>
+          <option value="es-CO">Español (Colombia)</option>
+        </select>
       </div>
+      <div class="nota" id="estadoMicro"></div>
+      <div class="nota" id="interino"></div>
       <details><summary>Comandos de voz</summary><pre id="ayudaVoz"></pre></details>
     </section>
     <section>
@@ -552,6 +607,15 @@ PAGINA = r"""<!doctype html>
     <section>
       <div id="titulo">Resultado</div>
       <pre id="salida"></pre>
+      <div id="zonaHablado" hidden>
+        <div class="fila">
+          <button class="principal" id="btnEscuchar">🔊 Escuchar</button>
+          <button id="btnDetalle">Explicar con más detalle</button>
+          <button id="btnDetener">Detener</button>
+          <label class="auto"><input type="checkbox" id="chkAuto"> Leer automáticamente</label>
+        </div>
+        <details><summary>Texto que se lee en voz alta</summary><pre id="textoHablado"></pre></details>
+      </div>
       <div id="zonaPreguntas" hidden>
         <label id="textoPreguntas">Para seguir deduciendo necesito saber:</label>
         <div id="listaPreguntas"></div>
@@ -630,6 +694,7 @@ function mostrar(titulo, texto, vista, preguntas, respuestas, accion, omitidas) 
 
 async function enviar(accion, texto, titulo) {
   botones().forEach(b => b.disabled = true);
+  detenerVoz();
   $("titulo").textContent = "Procesando…";
   try {
     const r = await fetch("/api", {
@@ -641,15 +706,170 @@ async function enviar(accion, texto, titulo) {
     if (d.meta) $("meta").value = d.meta;
     mostrar(titulo, d.salida, d.vista, d.preguntas, d.respuestas, d.accion, d.omitidas);
     mostrarConfirmacion(d.confirmar);
+    mostrarHablado(d.hablado);
     return !d.error;
   } catch (e) {
     mostrar("Error", "No hay conexión con el programa. Vuelve a ejecutarlo.\n" + e);
     return false;
   } finally {
     botones().forEach(b => b.disabled = false);
+    refrescarHablado();
+    estadoMicro();
     if (confirmarActual) $("btnConfirmar").disabled = !confirmarActual.sugerencias.every(s => s.decidido);
   }
 }
+
+// ---- salida hablada (etapa 3): speechSynthesis del navegador ----
+let hablado = null;
+const hayVoz = "speechSynthesis" in window;
+let pendientesVoz = 0, finHabla = 0, genVoz = 0;
+const hablando = () => hayVoz && (pendientesVoz > 0 || speechSynthesis.speaking);
+function detenerVoz() {
+  genVoz++;
+  if (hayVoz) speechSynthesis.cancel();
+  pendientesVoz = 0; finHabla = Date.now();
+}
+function leerEnVoz(texto) {
+  if (!hayVoz || !texto) return;
+  detenerVoz();
+  pausarMicro();                                   // el micrófono se cierra mientras el sistema habla
+  const gen = genVoz;
+  const trozos = texto.match(/[^.!?]+[.!?]*/g) || [texto];       // frases cortas: Chrome corta las largas
+  const voces = speechSynthesis.getVoices();
+  const voz = voces.find(v => v.lang.toLowerCase().startsWith("es-mx"))
+           || voces.find(v => v.lang.toLowerCase().startsWith("es"));
+  const validos = trozos.filter(t => t.trim());
+  pendientesVoz = validos.length;
+  validos.forEach(t => {
+    const u = new SpeechSynthesisUtterance(t.trim());
+    u.onend = u.onerror = () => {
+      if (gen !== genVoz) return;                  // evento de una lectura ya cancelada
+      pendientesVoz = Math.max(0, pendientesVoz - 1);
+      finHabla = Date.now();
+    };
+    u.lang = voz ? voz.lang : "es-MX";
+    if (voz) u.voice = voz;
+    u.rate = 0.95;
+    speechSynthesis.speak(u);
+  });
+}
+function refrescarHablado() {
+  $("btnEscuchar").disabled = !hablado || !hayVoz;
+  $("btnDetalle").disabled = !hablado || !hayVoz || hablado.detalle === hablado.corto;
+  $("btnDetener").disabled = !hayVoz;
+}
+function mostrarHablado(h) {
+  hablado = h || null;
+  $("zonaHablado").hidden = !h;
+  if (!h) return;
+  $("textoHablado").textContent = h.corto + (h.detalle !== h.corto ? "\n\n— Detalle —\n" + h.detalle : "");
+  if (!hayVoz) $("textoHablado").textContent = "(Este navegador no puede leer en voz alta.)\n\n" + $("textoHablado").textContent;
+  refrescarHablado();
+  try { if (localStorage.getItem("leerAuto") === "1") $("chkAuto").checked = true; } catch (e) {}
+  if ($("chkAuto").checked) leerEnVoz(h.corto);
+}
+$("btnEscuchar").addEventListener("click", () => hablado && leerEnVoz(hablado.corto));
+$("btnDetalle").addEventListener("click", () => hablado && leerEnVoz(hablado.detalle));
+$("btnDetener").addEventListener("click", detenerVoz);
+$("chkAuto").addEventListener("change", () => {
+  try { localStorage.setItem("leerAuto", $("chkAuto").checked ? "1" : "0"); } catch (e) {}
+});
+window.addEventListener("beforeunload", detenerVoz);
+
+// ---- entrada por voz (etapa 4): SpeechRecognition del navegador ----
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let reconocedor = null, microActivo = false, escuchando = false, iniciando = false, avisoMicro = "";
+const sinAcentos = s => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+                         .replace(/[^a-zñ ]/g, " ").replace(/\s+/g, " ").trim();
+
+function estadoMicro() {
+  const b = $("btnMicro");
+  b.classList.toggle("activo", microActivo);
+  b.textContent = microActivo ? "⏹ Dejar de escuchar" : "🎤 Hablar";
+  b.disabled = !SR;
+  if (!SR) { $("estadoMicro").textContent = "Este navegador no reconoce voz: usa Chrome o Edge."; return; }
+  $("estadoMicro").textContent = !microActivo ? (avisoMicro || "Micrófono apagado.")
+    : hablando() ? "Micrófono en pausa mientras el sistema habla…"
+    : escuchando ? "🎙 Escuchando… di tus oraciones y termina cada una con «punto»."
+    : "Iniciando micrófono…";
+}
+function pausarMicro() {
+  if (reconocedor && (escuchando || iniciando)) { try { reconocedor.abort(); } catch (e) {} }
+}
+function iniciarMicro() {
+  if (!SR || escuchando || iniciando) return;
+  const r = new SR();
+  r.lang = $("idioma").value; r.continuous = true; r.interimResults = true;
+  r.onstart = () => { iniciando = false; escuchando = true; estadoMicro(); };
+  r.onend = () => { iniciando = false; escuchando = false; $("interino").textContent = ""; estadoMicro(); };
+  r.onerror = e => {
+    iniciando = false;
+    const err = e.error || "";
+    if (err === "not-allowed" || err === "service-not-allowed") {
+      microActivo = false;
+      avisoMicro = "Sin permiso para el micrófono: actívalo en el candado de la barra de direcciones.";
+    } else if (err === "audio-capture") {
+      microActivo = false;
+      avisoMicro = "No se encontró un micrófono.";
+    } else if (err === "network") {
+      microActivo = false;
+      avisoMicro = "El reconocimiento de voz necesita internet.";
+    }                                              // no-speech / aborted: el vigilante reinicia
+    estadoMicro();
+  };
+  r.onresult = e => {
+    if (hablando()) return;                        // lo que se oye es el propio sistema
+    let interino = "";
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      const t = e.results[i][0].transcript;
+      if (e.results[i].isFinal) fraseDictada(t); else interino += t;
+    }
+    $("interino").textContent = interino ? "… " + interino : "";
+  };
+  reconocedor = r;
+  iniciando = true;
+  try { r.start(); } catch (e) { iniciando = false; }
+}
+function apagarMicro() {
+  microActivo = false;
+  pausarMicro();
+  $("interino").textContent = "";
+  estadoMicro();
+}
+function fraseDictada(t) {
+  const n = sinAcentos(t);
+  if (["detener", "parar", "dejar de escuchar"].includes(n)) return apagarMicro();
+  if (n === "interpretar") return document.querySelector('[data-accion="voz"]').click();
+  if (["borrar dictado", "limpiar dictado"].includes(n)) { $("dictado").value = ""; return; }
+  // El reconocedor mete comas y puntos por su cuenta y cortan las oraciones: se descartan.
+  // Solo valen las palabras dichas: «punto» corta una oración y «coma» pone una coma.
+  const limpio = t.replace(/[,.;:¿?¡!]/g, " ").replace(/\s+/g, " ").trim();
+  if (!limpio) return;
+  const ta = $("dictado");
+  ta.value = (ta.value.trim() + " " + limpio).trim();
+  ta.scrollTop = ta.scrollHeight;
+}
+$("btnMicro").addEventListener("click", () => {
+  if (microActivo) return apagarMicro();
+  detenerVoz();                                    // hablar tú tiene prioridad sobre el sistema
+  avisoMicro = "";
+  microActivo = true;
+  iniciarMicro();
+  estadoMicro();
+});
+$("idioma").value = (() => { try { return localStorage.getItem("idioma") || "es-MX"; } catch (e) { return "es-MX"; } })();
+$("idioma").addEventListener("change", () => {
+  try { localStorage.setItem("idioma", $("idioma").value); } catch (e) {}
+  pausarMicro();                                   // se reinicia solo con el idioma nuevo
+});
+// Vigilante: mantiene el micrófono abierto mientras el usuario lo pidió y cerrado mientras el sistema habla.
+setInterval(() => {
+  if (!microActivo) return;
+  if (hablando()) { pausarMicro(); }
+  else if (!escuchando && !iniciando && Date.now() - finHabla > 600) { iniciarMicro(); }
+  estadoMicro();
+}, 250);
+estadoMicro();
 
 let dictadoPendiente = "";
 let confirmarActual = null;

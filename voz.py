@@ -87,6 +87,11 @@ Antes de ejecutar, «Interpretar» te muestra cómo se entendió cada oración y
 «Confirmar y ejecutar» (o «Cancelar»). Si una frase se parece a un átomo que ya existe
 (camina ≈ camino) te pregunta con botones si es lo mismo.
 
+MICRÓFONO: pulsa «🎤 Hablar» y dicta. Las comas y puntos que ponga el reconocedor se descartan:
+solo cuentan las palabras «punto» (corta la oración) y «coma».
+Mientras el sistema habla el micrófono se cierra solo.
+Palabras de control (dichas solas, sin más): «interpretar», «detener», «borrar dictado».
+
 Otras palabras que se entienden:  «coma» → ,   «abre paréntesis» / «cierra paréntesis»   «punto y coma» = punto.
 Se ignoran muletillas (eh, mmm, pues…) y los números dichos con letras pasan a cifras (veintitrés → 23)."""
 
